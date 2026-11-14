@@ -342,10 +342,10 @@ async function leggiDati() {
   try { r = await fetch(urlScript() + '?azione=dati&k=' + encodeURIComponent(S.chiave), { cache: 'no-store' }); } catch (e) { throw erroreRete(e); }
   return controllaRisposta(await r.text());
 }
-async function inviaImport(persona, righe, primo) {
+async function inviaImport(persona, righe, primo, da) {
   let r;
   try {
-    r = await fetch(urlScript(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ azione: 'importa', k: S.chiave, persona, righe, primo }) });
+    r = await fetch(urlScript(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ azione: 'importa', k: S.chiave, persona, righe, primo, da }) });
   } catch (e) { throw erroreRete(e); }
   return controllaRisposta(await r.text());
 }
@@ -828,15 +828,15 @@ function disegnaSfida() {
 function disegnaAltro() {
   const righe = S.persone.map((p) => {
     const pts = S.punti[p]; const u = pts.length ? pts[pts.length - 1].t : null;
-    const ore = u ? (Date.now() / 1000 - u) / 3600 : Infinity;
-    const cls = ore < 3 ? 'ok' : ore < 24 ? 'warn' : 'ko';
+    const ore = u ? (Date.now() / 1000 - u) / 3600 : Infinity; // verde entro una settimana, giallo entro un mese
+    const cls = ore < 168 ? 'ok' : ore < 720 ? 'warn' : 'ko';
     return `<div><span><b>${esc(p)}</b> · ${fmtNum.format(pts.length)} punti</span><span class="${cls}">${u ? 'ultimo punto ' + fraTempo(u) : 'nessun punto'}</span></div>`;
   }).join('');
   $('altro').innerHTML = `
     <section class="box">
-      <h2>Telefoni</h2>
+      <h2>Dati</h2>
       <div class="stato-tel">${righe || '<p>Nessun telefono ha ancora inviato punti.</p>'}</div>
-      <p class="nota">Se un telefono non manda punti da più di un giorno, di solito Android ha bloccato GPSLogger per risparmiare batteria.</p>
+      <p class="nota">Qui vedi a quando risale l'ultimo punto di ognuno. Per aggiornare, esporta di nuovo la cronologia di Google e importala qui sotto.</p>
       <button class="btn secondario" id="aggiorna">Aggiorna i dati</button>
     </section>
     <section class="box">
@@ -850,7 +850,7 @@ function disegnaAltro() {
         <input id="impFile" type="file" accept=".json,application/json" multiple>
       </label>
       <button class="btn" id="impVai">Importa</button>
-      <p class="nota" id="impStato">${esc(S.msgImport || 'Se importi di nuovo per la stessa persona, l\'import precedente viene sostituito.')}</p>
+      <p class="nota" id="impStato">${esc(S.msgImport || 'Puoi reimportare quando vuoi: i periodi già presenti vengono aggiornati senza doppioni, e lo storico più vecchio resta.')}</p>
     </section>
     <section class="box">
       <h2>Collegamento</h2>
@@ -967,7 +967,7 @@ async function importaCronologia() {
     const LOTTO = 15000;
     for (let i = 0; i < punti.length; i += LOTTO) {
       msg.textContent = `Carico ${fmtNum.format(Math.min(i + LOTTO, punti.length))} di ${fmtNum.format(punti.length)} punti…`;
-      await inviaImport(persona, punti.slice(i, i + LOTTO), i === 0);
+      await inviaImport(persona, punti.slice(i, i + LOTTO), i === 0, punti[0][0]);
     }
     msg.textContent = `Fatto: ${fmtNum.format(punti.length)} punti importati per ${persona}. Ricalcolo…`;
     S.msgImport = `Fatto: ${fmtNum.format(punti.length)} punti importati per ${persona}.`;

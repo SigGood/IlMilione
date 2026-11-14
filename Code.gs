@@ -27,7 +27,7 @@ function doPost(e) {
   try { corpo = JSON.parse((e && e.postData && e.postData.contents) || ''); } catch (err) { corpo = null; }
   if (corpo && corpo.azione === 'importa') {
     if (corpo.k !== CHIAVE) return testo_('ERRORE: parola segreta sbagliata');
-    return testo_('OK ' + importa_(corpo.persona, corpo.righe, corpo.primo));
+    return testo_('OK ' + importa_(corpo.persona, corpo.righe, corpo.primo, corpo.da));
   }
   return doGet(e); // GPSLogger impostato su POST
 }
@@ -103,21 +103,30 @@ function leggiDati_() {
   return righe.join('\n');
 }
 
-/** Salva un pezzo della vecchia cronologia di Google. Il primo pezzo cancella l'import precedente della stessa persona. */
-function importa_(persona, righe, primo) {
+/**
+ * Salva un pezzo della cronologia di Google.
+ * Al primo pezzo tiene i punti già importati più vecchi della nuova cronologia (data "da")
+ * e cancella gli altri, che vengono sostituiti: così reimportare non crea doppioni
+ * e non si perde lo storico vecchio se Google nel frattempo l'ha cancellato.
+ */
+function importa_(persona, righe, primo, da) {
   persona = pulisciNome_(persona);
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
     const sh = foglio_(PREFISSO_IMPORT + persona, ['ora (unix)', 'lat', 'lon']);
     if (primo && sh.getLastRow() > 1) {
-      sh.getRange(2, 1, sh.getLastRow() - 1, 3).clearContent();
+      const vecchi = sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues();
+      const limite = isFinite(da) ? Number(da) : Infinity;
+      const tenuti = vecchi.filter(function (r) { return r[0] !== '' && Number(r[0]) < limite; });
+      sh.getRange(2, 1, vecchi.length, 3).clearContent();
+      if (tenuti.length) sh.getRange(2, 1, tenuti.length, 3).setValues(tenuti);
     }
     const valide = (righe || []).filter(function (r) {
       return r && r.length === 3 && isFinite(r[0]) && isFinite(r[1]) && isFinite(r[2]);
     });
     if (valide.length) {
-      const inizio = primo ? 2 : sh.getLastRow() + 1;
+      const inizio = sh.getLastRow() + 1;
       sh.getRange(inizio, 1, valide.length, 3).setValues(valide);
     }
     return valide.length;
