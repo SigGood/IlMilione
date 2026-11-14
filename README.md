@@ -1,4 +1,4 @@
-# Meridiano
+# Il Milione
 
 App personale per vedere dove siamo stati: mappa degli spostamenti, collezione di bandiere, percentuale di regioni visitate per paese, classifica delle città e sfida tra fratelli.
 

@@ -1,5 +1,5 @@
-// Meridiano: tiene in memoria l'app e i dati geografici, così si apre in fretta
-const VERSIONE = 'meridiano-v1';
+// Il Milione: tiene in memoria l'app e i dati geografici, così si apre in fretta
+const VERSIONE = 'milione-v1';
 const APP = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

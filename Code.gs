@@ -1,8 +1,8 @@
 /**
- * MERIDIANO — codice del Foglio Google
+ * IL MILIONE — codice del Foglio Google
  *
  * Questo script riceve le posizioni da GPSLogger, le salva nel Foglio
- * e le passa all'app Meridiano.
+ * e le passa all'app Il Milione.
  *
  * L'unica cosa da cambiare è la parola segreta qui sotto.
  * Sceglila tu (solo lettere e numeri, senza spazi).
@@ -19,7 +19,7 @@ function doGet(e) {
   if (p.k !== CHIAVE) return testo_('ERRORE: parola segreta sbagliata');
   if (p.azione === 'dati') return testo_(leggiDati_());
   if (p.lat !== undefined && p.lon !== undefined) return testo_(registraPunto_(p));
-  return testo_('Meridiano è collegato e funziona.');
+  return testo_('Il Milione è collegato e funziona.');
 }
 
 function doPost(e) {

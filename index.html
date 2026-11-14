@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Meridiano</title>
+<title>Il Milione</title>
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#16212a" media="(prefers-color-scheme: dark)">
 <meta name="description" content="Dove siamo stati: mappa, bandiere, regioni e città visitate.">
@@ -198,7 +198,7 @@ main { flex: 1; min-height: 0; position: relative; }
 
 <header class="top">
   <div class="riga-top">
-    <div class="brand"><span class="brand-mark" aria-hidden="true"></span><h1>Meridiano</h1></div>
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span><h1>Il Milione</h1></div>
     <select id="periodo" aria-label="Periodo">
       <option value="tutto">Da sempre</option>
       <option value="anno">Quest'anno</option>
@@ -231,7 +231,7 @@ main { flex: 1; min-height: 0; position: relative; }
 
 <div class="overlay" id="caricamento">
   <div class="giro" id="giro"></div>
-  <h2 id="caricTitolo">Apro Meridiano…</h2>
+  <h2 id="caricTitolo">Apro Il Milione…</h2>
   <p id="caricTesto">Scarico i vostri spostamenti, i confini e le città del mondo.</p>
   <form id="config" class="config" hidden>
     <label class="campo" for="cfgLink">Link del Foglio Google (finisce con /exec)
@@ -351,7 +351,7 @@ async function inviaImport(persona, righe, primo) {
 }
 function chiediConfig(errore) {
   $('caricamento').hidden = false; $('giro').hidden = true;
-  stato('Collega Meridiano', 'Incolla il link del vostro Foglio Google e la parola segreta. Lo chiedo solo la prima volta.');
+  stato('Collega Il Milione', 'Incolla il link del vostro Foglio Google e la parola segreta. Lo chiedo solo la prima volta.');
   $('config').hidden = false;
   $('cfgErr').textContent = errore || '';
   if (S.idScript) $('cfgLink').value = urlScript();
@@ -854,7 +854,7 @@ function disegnaAltro() {
     </section>
     <section class="box">
       <h2>Collegamento</h2>
-      <p>Manda questo link ai tuoi fratelli: aprendolo una volta, Meridiano si collega da solo al vostro Foglio. Contiene la parola segreta, quindi non darlo ad altri.</p>
+      <p>Manda questo link ai tuoi fratelli: aprendolo una volta, Il Milione si collega da solo al vostro Foglio. Contiene la parola segreta, quindi non darlo ad altri.</p>
       <div class="copia"><input id="linkFratelli" readonly value="${esc(linkFratelli())}" aria-label="Link per i fratelli"><button class="btn secondario" id="copiaLink">Copia</button></div>
       <p class="nota">Per installarla: in Chrome, menu ⋮ → Installa app (o Aggiungi a schermata Home).</p>
       <button class="btn secondario" id="cambiaCfg">Cambia collegamento</button>
@@ -1022,7 +1022,7 @@ async function avvia(soloDati) {
   try {
     if (!S.idScript || !S.chiave) { chiediConfig(); return; }
     $('config').hidden = true;
-    stato('Apro Meridiano…', 'Scarico i vostri spostamenti, i confini e le città del mondo.');
+    stato('Apro Il Milione…', 'Scarico i vostri spostamenti, i confini e le città del mondo.');
     if (!geoPronta) geoPronta = Promise.all([caricaMondo(), caricaCitta()]);
     const [testo] = await Promise.all([leggiDati(), geoPronta]);
     leggiTesto(testo || '');
@@ -1036,7 +1036,7 @@ async function avvia(soloDati) {
     $('giro').hidden = true;
     const msg = (e && e.message) ? e.message : String(e);
     if (/parola segreta|pagina di accesso|contattare il Foglio/i.test(msg)) chiediConfig(msg);
-    else stato('Non riesco ad aprire Meridiano', msg);
+    else stato('Non riesco ad aprire Il Milione', msg);
   }
 }
 
