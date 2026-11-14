@@ -1,5 +1,5 @@
 // Il Milione: tiene in memoria l'app e i dati geografici, così si apre in fretta
-const VERSIONE = 'milione-v1';
+const VERSIONE = 'milione-v2';
 const APP = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -15,7 +15,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   // I dati del Foglio Google e le mappe di sfondo vanno sempre presi da internet
-  if (url.hostname.endsWith('google.com') || url.hostname.endsWith('googleusercontent.com') || url.hostname.endsWith('cartocdn.com')) return;
+  if (url.hostname.endsWith('google.com') || url.hostname.endsWith('googleusercontent.com') || url.hostname.endsWith('openstreetmap.org')) return;
   // Confini, città, Leaflet e caratteri hanno versioni fisse: prima la memoria, poi internet
   if (url.hostname === 'unpkg.com' || url.hostname.endsWith('gstatic.com') || url.hostname === 'fonts.googleapis.com') {
     e.respondWith(caches.open(VERSIONE).then(async (c) => {

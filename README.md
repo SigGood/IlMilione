@@ -7,4 +7,4 @@ App personale per vedere dove siamo stati: mappa degli spostamenti, collezione d
 
 I dati non stanno qui: restano nel Foglio Google, protetti dalla parola segreta.
 
-Dati geografici: confini da amCharts geodata, città da GeoNames (via all-the-cities), mappe © OpenStreetMap e CARTO.
+Dati geografici: confini da amCharts geodata, città da GeoNames (via all-the-cities), mappe © OpenStreetMap.

@@ -191,6 +191,9 @@ main { flex: 1; min-height: 0; position: relative; }
 .medaglia.si { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); font-weight: 500; }
 .vuoto { text-align: center; color: var(--muted); padding: 30px 10px; }
 .leaflet-container { font: 13px var(--font-body); }
+@media (prefers-color-scheme: dark) {
+  #mappa .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9) saturate(0.6); }
+}
 .leaflet-popup-content b { font-weight: 600; }
 </style>
 </head>
@@ -630,13 +633,12 @@ function disegnaPeriodi() {
 }
 
 /* ================= Disegno: mappa ================= */
-function stileTile() { return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark_all' : 'rastertiles/voyager'; }
 function disegnaMappa() {
   if (!S.mappa) {
     S.mappa = L.map('mappa', { preferCanvas: true, zoomControl: false, worldCopyJump: true }).setView([44.8, 10.3], 5);
     L.control.zoom({ position: 'topright' }).addTo(S.mappa);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/' + stileTile() + '/{z}/{x}/{y}{r}.png', {
-      maxZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap · © CARTO'
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '© OpenStreetMap'
     }).addTo(S.mappa);
     S.strato = L.layerGroup().addTo(S.mappa);
   }
