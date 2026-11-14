@@ -1,0 +1,1053 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Meridiano</title>
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16212a" media="(prefers-color-scheme: dark)">
+<meta name="description" content="Dove siamo stati: mappa, bandiere, regioni e città visitate.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+/* Layout: app a schermo intero, intestazione in alto, schede in basso, contenuto che scorre in mezzo */
+:root {
+  --bg: #f2f5f6;
+  --surface: #ffffff;
+  --ink: #13212b;
+  --muted: #5d6b75;
+  --line: #dbe2e6;
+  --accent: #e4572e;
+  --accent-soft: #fbe3db;
+  --off: #c9d1d6;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e161c; --surface: #16212a; --ink: #e7edf1; --muted: #93a3ae;
+    --line: #26343e; --accent: #ff7a50; --accent-soft: #3a2219; --off: #33424d;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg); color: var(--ink); font: 15px/1.45 var(--font-body);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
+.num { font-variant-numeric: tabular-nums; }
+
+.top {
+  background: var(--surface); border-bottom: 1px solid var(--line);
+  padding: calc(10px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px));
+  display: flex; flex-direction: column; gap: 8px;
+}
+.riga-top { display: flex; align-items: center; gap: 10px; }
+.brand { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.brand-mark { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid var(--accent); position: relative; flex: none; }
+.brand-mark::after { content: ""; position: absolute; top: -2.5px; bottom: -2.5px; left: 50%; width: 8px; margin-left: -4px; border-radius: 50%; border: 2.5px solid var(--accent); box-sizing: border-box; }
+.brand-mark::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2.5px; margin-top: -1.25px; background: var(--accent); }
+h1 { font-size: 19px; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+select#periodo {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 13px; max-width: 46vw;
+}
+.chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip {
+  border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 5px 12px;
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; font-weight: 500;
+}
+.chip .dot { width: 9px; height: 9px; border-radius: 50%; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+
+main { flex: 1; min-height: 0; position: relative; }
+.vista { position: absolute; inset: 0; overflow-y: auto; }
+.vista.pagina { padding: 18px max(16px, env(safe-area-inset-right, 0px)) 28px max(16px, env(safe-area-inset-left, 0px)); }
+.contenuto { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+#mappa { position: absolute; inset: 0; background: var(--bg); }
+.map-info {
+  position: absolute; left: 10px; bottom: 10px; z-index: 500; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 10px; padding: 8px 12px; font-size: 13px; max-width: calc(100% - 20px); box-shadow: 0 2px 10px rgba(0,0,0,.12);
+}
+
+.tabs {
+  display: grid; grid-template-columns: repeat(5, 1fr); background: var(--surface); border-top: 1px solid var(--line);
+  padding: 4px max(4px, env(safe-area-inset-right, 0px)) calc(4px + env(safe-area-inset-bottom, 0px)) max(4px, env(safe-area-inset-left, 0px));
+}
+.tab {
+  border: 0; background: none; padding: 6px 2px; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  font-size: 11.5px; font-weight: 500; color: var(--muted); border-radius: 8px;
+}
+.tab svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tab[aria-selected="true"] { color: var(--accent); }
+
+.eyebrow { font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.grande { font-family: var(--font-display); font-size: 56px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+.riassunto { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 26px; }
+.riassunto .sotto { color: var(--muted); }
+.minis { display: flex; gap: 22px; flex-wrap: wrap; }
+.mini b { font-family: var(--font-display); font-size: 24px; display: block; line-height: 1.1; }
+.mini span { color: var(--muted); font-size: 13px; }
+
+.continenti { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 18px; }
+.cont-nome { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+.barra { height: 6px; background: var(--off); border-radius: 3px; overflow: hidden; }
+.barra i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+
+.filtro { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+.gruppo h2 { font-size: 17px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: baseline; }
+.gruppo h2 small { font-family: var(--font-body); font-size: 13px; color: var(--muted); font-weight: 500; }
+.griglia { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.band {
+  border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 10px 6px 8px;
+  display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; min-width: 0;
+}
+.band .f { font-size: 34px; line-height: 1; filter: grayscale(1); opacity: .32; }
+.band .n { font-size: 12px; line-height: 1.2; color: var(--muted); overflow-wrap: anywhere; }
+.band .p { font-size: 11.5px; font-weight: 600; color: var(--muted); height: 14px; }
+.band.si { border-color: var(--accent); }
+.band.si .f { filter: none; opacity: 1; }
+.band.si .n { color: var(--ink); font-weight: 500; }
+.band.si .p { color: var(--accent); }
+
+.lista { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.voce { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center; padding: 11px 14px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; width: 100%; }
+.voce:first-child { border-top: 0; }
+.voce .pos { color: var(--muted); font-weight: 600; font-size: 13px; }
+.voce .nome { min-width: 0; }
+.voce .nome b { font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voce .nome span { color: var(--muted); font-size: 12.5px; }
+.voce .cnt { text-align: right; }
+.voce .cnt b { font-family: var(--font-display); font-size: 20px; }
+.voce .cnt span { display: block; font-size: 12px; color: var(--muted); }
+.dettaglio { padding: 2px 14px 12px 54px; font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
+.cerca { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+
+.sfida { display: grid; gap: 10px; }
+.persona-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.persona-card header { display: flex; align-items: center; gap: 10px; }
+.persona-card header .dot { width: 12px; height: 12px; border-radius: 50%; }
+.persona-card header h3 { font-size: 18px; flex: 1; }
+.persona-card header span { font-size: 12.5px; color: var(--muted); }
+.metriche { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.metrica b { font-family: var(--font-display); font-size: 22px; display: block; line-height: 1.1; }
+.metrica span { font-size: 12px; color: var(--muted); }
+.metrica.top b::after { content: " ★"; color: var(--accent); font-size: 14px; }
+@media (max-width: 420px) { .metriche { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.box h2 { font-size: 18px; }
+.box p { margin: 0; color: var(--muted); }
+.campo { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.campo input { padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
+.btn { border: 0; background: var(--accent); color: #fff; font-weight: 600; padding: 10px 16px; border-radius: 10px; align-self: flex-start; }
+.btn.secondario { background: var(--bg); color: var(--ink); border: 1px solid var(--line); }
+.btn:disabled { opacity: .5; cursor: default; }
+.stato-tel { display: flex; flex-direction: column; gap: 6px; }
+.stato-tel div { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+.ok { color: #2f9e62; } .warn { color: #c98a00; } .ko { color: #d43c2c; }
+.nota { font-size: 13px; color: var(--muted); }
+
+.overlay { position: fixed; inset: 0; z-index: 2000; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+.giro { width: 46px; height: 46px; border-radius: 50%; border: 4px solid var(--off); border-top-color: var(--accent); animation: giro 0.9s linear infinite; }
+@keyframes giro { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .giro { animation-duration: 3s; } }
+.overlay p { margin: 0; color: var(--muted); max-width: 32ch; }
+.config { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 380px; text-align: left; }
+.config .btn { align-self: stretch; }
+.config .nota { max-width: none; color: var(--accent); }
+.copia { display: flex; gap: 8px; }
+.copia input { flex: 1; min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font-size: 13px; }
+
+.scheda { position: fixed; inset: 0; z-index: 1500; background: rgba(8, 14, 18, .45); display: flex; align-items: flex-end; justify-content: center; }
+.scheda-corpo {
+  background: var(--bg); width: 100%; max-width: 760px; max-height: 92%; overflow-y: auto; border-radius: 18px 18px 0 0;
+  padding: 18px max(16px, env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  display: flex; flex-direction: column; gap: 16px;
+}
+.scheda-testa { display: flex; align-items: center; gap: 12px; }
+.scheda-testa .f { font-size: 44px; line-height: 1; }
+.scheda-testa h2 { font-size: 24px; flex: 1; }
+.chiudi { border: 1px solid var(--line); background: var(--surface); border-radius: 50%; width: 36px; height: 36px; font-size: 18px; line-height: 1; }
+#miniMappa { height: 240px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.regioni { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 14px; font-size: 14px; }
+.regioni div { display: flex; gap: 6px; align-items: baseline; color: var(--muted); }
+.regioni div.si { color: var(--ink); }
+.regioni div::before { content: "○"; color: var(--off); }
+.regioni div.si::before { content: "●"; color: var(--accent); }
+.regioni small { color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
+.medaglie { display: flex; flex-wrap: wrap; gap: 6px; }
+.medaglia { border: 1px solid var(--line); border-radius: 999px; padding: 5px 11px; font-size: 13px; color: var(--muted); background: var(--surface); }
+.medaglia.si { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); font-weight: 500; }
+.vuoto { text-align: center; color: var(--muted); padding: 30px 10px; }
+.leaflet-container { font: 13px var(--font-body); }
+.leaflet-popup-content b { font-weight: 600; }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="riga-top">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span><h1>Meridiano</h1></div>
+    <select id="periodo" aria-label="Periodo">
+      <option value="tutto">Da sempre</option>
+      <option value="anno">Quest'anno</option>
+      <option value="30">Ultimi 30 giorni</option>
+      <option value="7">Ultimi 7 giorni</option>
+      <option value="oggi">Oggi</option>
+    </select>
+  </div>
+  <div class="chips" id="persone" role="group" aria-label="Persona"></div>
+</header>
+
+<main>
+  <section class="vista" id="v-mappa">
+    <div id="mappa"></div>
+    <div class="map-info" id="mapInfo" hidden></div>
+  </section>
+  <section class="vista pagina" id="v-bandiere" hidden><div class="contenuto" id="bandiere"></div></section>
+  <section class="vista pagina" id="v-citta" hidden><div class="contenuto" id="citta"></div></section>
+  <section class="vista pagina" id="v-sfida" hidden><div class="contenuto" id="sfida"></div></section>
+  <section class="vista pagina" id="v-altro" hidden><div class="contenuto" id="altro"></div></section>
+</main>
+
+<nav class="tabs" role="tablist">
+  <button class="tab" role="tab" data-v="mappa" aria-selected="true"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>Mappa</button>
+  <button class="tab" role="tab" data-v="bandiere" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>Bandiere</button>
+  <button class="tab" role="tab" data-v="citta" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 21V9l5-3v15"/><path d="M10 21V4l9 4v13"/><path d="M14 10h2M14 14h2M14 18h2"/></svg>Città</button>
+  <button class="tab" role="tab" data-v="sfida" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg>Sfida</button>
+  <button class="tab" role="tab" data-v="altro" aria-selected="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>Altro</button>
+</nav>
+
+<div class="overlay" id="caricamento">
+  <div class="giro" id="giro"></div>
+  <h2 id="caricTitolo">Apro Meridiano…</h2>
+  <p id="caricTesto">Scarico i vostri spostamenti, i confini e le città del mondo.</p>
+  <form id="config" class="config" hidden>
+    <label class="campo" for="cfgLink">Link del Foglio Google (finisce con /exec)
+      <input id="cfgLink" type="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec" required>
+    </label>
+    <label class="campo" for="cfgChiave">Parola segreta
+      <input id="cfgChiave" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+    </label>
+    <button class="btn" type="submit">Collega</button>
+    <p class="nota" id="cfgErr"></p>
+  </form>
+</div>
+
+<div class="scheda" id="scheda" hidden>
+  <div class="scheda-corpo" id="schedaCorpo"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+'use strict';
+
+/* ================= Costanti ================= */
+const GEO = 'https://unpkg.com/@amcharts/amcharts5-geodata@5.1.6/json/';
+const CITTA_URL = 'https://unpkg.com/all-the-cities@3.1.0/cities.pbf';
+const SOGLIA = 900;          // 15 minuti di presenza per contare un paese, una regione o una città
+const MAX_DUR = 7200;        // un singolo punto vale al massimo 2 ore
+const UNIONE_SOSTE = 21600;  // due soste nella stessa città a meno di 6 ore = una visita
+const POP_MIN = 5000;        // città con almeno 5000 abitanti
+const COLORI = ['#e4572e', '#2a7de1', '#2fa36b', '#9b5de5', '#d4a017', '#00a6a6', '#c2185b'];
+const ONU = ('AF AL DZ AD AO AG AR AM AU AT AZ BS BH BD BB BY BE BZ BJ BT BO BA BW BR BN BG BF BI CV KH CM CA CF TD CL CN CO KM CG CD CR CI HR CU CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FJ FI FR GA GM GE DE GH GR GD GT GN GW GY HT HN HU IS IN ID IR IQ IE IL IT JM JP JO KZ KE KI KP KR KW KG LA LV LB LS LR LY LI LT LU MG MW MY MV ML MT MH MR MU MX FM MD MC MN ME MA MZ MM NA NR NP NL NZ NI NE NG MK NO OM PK PW PA PG PY PE PH PL PT QA RO RU RW KN LC VC WS SM ST SA SN RS SC SL SG SK SI SB SO ZA SS ES LK SD SR SE CH SY TJ TZ TH TL TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VE VN YE ZM ZW VA PS').split(' ');
+const ONU_SET = new Set(ONU);
+const CONTINENTI = { EU: 'Europa', AS: 'Asia', AF: 'Africa', NA: 'Nord e Centro America', SA: 'Sud America', OC: 'Oceania', AN: 'Antartide' };
+const ORDINE_CONT = ['EU', 'AS', 'AF', 'NA', 'SA', 'OC', 'AN'];
+
+const fmtNum = new Intl.NumberFormat('it-IT');
+const fmtData = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
+const fmtGiorno = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' });
+let nomiPaesi = null;
+try { nomiPaesi = new Intl.DisplayNames(['it'], { type: 'region' }); } catch (e) {}
+
+/* ================= Stato ================= */
+const S = {
+  chiave: '', idScript: '', persone: [], punti: {}, colore: {},
+  persona: 'Tutti', periodo: 'tutto', vista: 'mappa', soloVisitati: false,
+  mondo: [], c2: {}, mappePaesi: {}, citta: [], grigliaCitta: new Map(), topCitta: {},
+  cache: new Map(), stat: {}, statTutti: null,
+  mappa: null, strato: null, primaVolta: true, aperta: {}, cercaCitta: ''
+};
+
+/* ================= Utilità ================= */
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pausa = () => new Promise((r) => setTimeout(r, 0));
+function nomePaese(cc) { try { return (nomiPaesi && nomiPaesi.of(cc)) || (S.c2[cc] && S.c2[cc].country) || cc; } catch (e) { return (S.c2[cc] && S.c2[cc].country) || cc; } }
+function bandiera(cc) { return /^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map((c) => 127397 + c.charCodeAt(0))) : '🏳️'; }
+function haversine(a, b) {
+  const r = Math.PI / 180;
+  const x = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(x));
+}
+function giornoLocale(t) { const d = new Date(t * 1000); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
+function giorniDistinti(da, a) {
+  const s = new Set(); for (let t = da; t <= a; t += 43200) s.add(giornoLocale(t)); s.add(giornoLocale(a)); return s;
+}
+function fraTempo(t) {
+  const s = Date.now() / 1000 - t;
+  if (s < 3600) return Math.max(1, Math.round(s / 60)) + ' min fa';
+  if (s < 86400) return Math.round(s / 3600) + ' ore fa';
+  return Math.round(s / 86400) + ' giorni fa';
+}
+function periodoVisita(a, b) {
+  const da = new Date(a * 1000), fine = new Date(b * 1000);
+  if (giornoLocale(a) === giornoLocale(b)) return fmtData.format(da);
+  if (da.getFullYear() === fine.getFullYear()) return fmtGiorno.format(da) + ' – ' + fmtData.format(fine);
+  return fmtData.format(da) + ' – ' + fmtData.format(fine);
+}
+/* ================= Collegamento al Foglio Google ================= */
+const CFG_KEY = 'meridiano-config';
+function idDaLink(s) {
+  s = String(s || '').trim();
+  const m = /\/macros\/s\/([A-Za-z0-9_-]+)/.exec(s);
+  if (m) return m[1];
+  return /^[A-Za-z0-9_-]{20,}$/.test(s) ? s : '';
+}
+function leggiConfig() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('id') && q.get('k')) {
+    S.idScript = idDaLink(q.get('id')); S.chiave = q.get('k');
+    salvaConfig();
+    history.replaceState(null, '', location.pathname);
+    return;
+  }
+  try { const c = JSON.parse(localStorage.getItem(CFG_KEY) || '{}'); S.idScript = c.id || ''; S.chiave = c.k || ''; } catch (e) {}
+}
+function salvaConfig() { try { localStorage.setItem(CFG_KEY, JSON.stringify({ id: S.idScript, k: S.chiave })); } catch (e) {} }
+const urlScript = () => 'https://script.google.com/macros/s/' + S.idScript + '/exec';
+const linkFratelli = () => location.origin + location.pathname + '?id=' + encodeURIComponent(S.idScript) + '&k=' + encodeURIComponent(S.chiave);
+function erroreRete(e) {
+  return new Error('Non riesco a contattare il Foglio Google. Controlla la connessione e che il link sia quello giusto (' + (e && e.message ? e.message : e) + ').');
+}
+function controllaRisposta(t) {
+  if (/^\s*</.test(t)) throw new Error('Il Foglio Google ha risposto con una pagina di accesso. Nel deployment dello script, "Chi può accedere" deve essere "Chiunque".');
+  if (t.indexOf('ERRORE') === 0) throw new Error(t.replace(/^ERRORE:?\s*/, ''));
+  return t;
+}
+async function leggiDati() {
+  let r;
+  try { r = await fetch(urlScript() + '?azione=dati&k=' + encodeURIComponent(S.chiave), { cache: 'no-store' }); } catch (e) { throw erroreRete(e); }
+  return controllaRisposta(await r.text());
+}
+async function inviaImport(persona, righe, primo) {
+  let r;
+  try {
+    r = await fetch(urlScript(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ azione: 'importa', k: S.chiave, persona, righe, primo }) });
+  } catch (e) { throw erroreRete(e); }
+  return controllaRisposta(await r.text());
+}
+function chiediConfig(errore) {
+  $('caricamento').hidden = false; $('giro').hidden = true;
+  stato('Collega Meridiano', 'Incolla il link del vostro Foglio Google e la parola segreta. Lo chiedo solo la prima volta.');
+  $('config').hidden = false;
+  $('cfgErr').textContent = errore || '';
+  if (S.idScript) $('cfgLink').value = urlScript();
+  if (S.chiave) $('cfgChiave').value = S.chiave;
+}
+$('config').onsubmit = (e) => {
+  e.preventDefault();
+  const id = idDaLink($('cfgLink').value), k = $('cfgChiave').value.trim();
+  if (!id) { $('cfgErr').textContent = 'Il link non sembra quello giusto: deve contenere /macros/s/ e finire con /exec.'; return; }
+  if (!k) { $('cfgErr').textContent = 'Scrivi la parola segreta.'; return; }
+  S.idScript = id; S.chiave = k; salvaConfig();
+  $('config').hidden = true;
+  avvia(false);
+};
+function stato(titolo, testo) { $('caricTitolo').textContent = titolo; $('caricTesto').textContent = testo || ''; }
+
+/* ================= Geometria ================= */
+function preparaFeature(f) {
+  const g = f.geometry; if (!g) return null;
+  const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+  const rings = []; let x0 = 180, y0 = 90, x1 = -180, y1 = -90;
+  for (const p of polys) for (const r of p) {
+    const a = new Float64Array(r.length * 2);
+    for (let i = 0; i < r.length; i++) {
+      const x = r[i][0], y = r[i][1]; a[2 * i] = x; a[2 * i + 1] = y;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    rings.push(a);
+  }
+  const p = f.properties || {};
+  return { id: String(f.id || p.id || ''), name: p.name || '', rings, bb: [x0, y0, x1, y1], geo: f };
+}
+function dentro(F, x, y) {
+  const b = F.bb; if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) return false;
+  let ins = false;
+  for (const r of F.rings) {
+    const n = r.length / 2;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const xi = r[2 * i], yi = r[2 * i + 1], xj = r[2 * j], yj = r[2 * j + 1];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) ins = !ins;
+    }
+  }
+  return ins;
+}
+function distanzaKm(F, x, y) {
+  const k = Math.cos(y * Math.PI / 180); let best = Infinity;
+  for (const r of F.rings) {
+    const n = r.length / 2;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const ax = (r[2 * j] - x) * k, ay = r[2 * j + 1] - y, bx = (r[2 * i] - x) * k, by = r[2 * i + 1] - y;
+      const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+      let t = L ? -(ax * dx + ay * dy) / L : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const px = ax + t * dx, py = ay + t * dy, d = px * px + py * py;
+      if (d < best) best = d;
+    }
+  }
+  return Math.sqrt(best) * 111.32;
+}
+// Trova la forma che contiene il punto; se nessuna (per esempio sulla costa), la più vicina entro maxKm
+function trova(features, x, y, maxKm) {
+  for (const F of features) if (dentro(F, x, y)) return F;
+  if (!maxKm) return null;
+  const my = maxKm / 111.32, mx = my / Math.max(0.15, Math.cos(y * Math.PI / 180));
+  let best = null, bd = maxKm;
+  for (const F of features) {
+    const b = F.bb;
+    if (x < b[0] - mx || x > b[2] + mx || y < b[1] - my || y > b[3] + my) continue;
+    const d = distanzaKm(F, x, y); if (d < bd) { bd = d; best = F; }
+  }
+  return best;
+}
+
+/* ================= Dati geografici ================= */
+async function caricaJSON(url) { const r = await fetch(url); if (!r.ok) throw new Error('download fallito: ' + url); return r.json(); }
+
+async function caricaMondo() {
+  const [mondo, c2] = await Promise.all([caricaJSON(GEO + 'worldHigh.json'), caricaJSON(GEO + 'data/countries2.json')]);
+  S.c2 = c2;
+  S.mondo = mondo.features.map(preparaFeature).filter((F) => F && F.rings.length && /^[A-Z]{2}$/.test(F.id));
+}
+
+async function caricaMappaPaese(cc) {
+  if (S.mappePaesi[cc]) return S.mappePaesi[cc];
+  const info = S.c2[cc];
+  let feat = [];
+  if (info && info.maps && info.maps.length) {
+    const nome = info.maps.find((m) => /Low$/.test(m)) || info.maps[0];
+    try {
+      const gj = await caricaJSON(GEO + nome + '.json');
+      const tutte = gj.features.map(preparaFeature).filter((F) => F && F.rings.length);
+      feat = tutte.filter((F) => F.id.indexOf(cc + '-') === 0);
+      if (!feat.length) feat = tutte.filter((F) => !/^[A-Z]{2}$/.test(F.id));
+    } catch (e) { feat = []; }
+  }
+  S.mappePaesi[cc] = { feat, tot: feat.length };
+  return S.mappePaesi[cc];
+}
+
+async function caricaCitta() {
+  const buf = new Uint8Array(await (await fetch(CITTA_URL)).arrayBuffer());
+  const td = new TextDecoder(); const len = buf.length; let pos = 0;
+  const varint = () => { let r = 0, m = 1, b; do { b = buf[pos++]; r += (b & 0x7f) * m; m *= 128; } while (b & 0x80); return r; };
+  const sv = () => { const n = varint(); return n % 2 ? -(n + 1) / 2 : n / 2; };
+  let lastLat = 0, lastLon = 0; const out = [];
+  while (pos < len) {
+    const fine = varint() + pos;
+    let name = '', country = '', fc = '', pop = 0, lat = 0, lon = 0;
+    while (pos < fine) {
+      const key = varint(), tag = Math.floor(key / 8), wt = key & 7;
+      if (wt === 0) {
+        if (tag === 9) pop = varint();
+        else if (tag === 10) { lastLon += sv(); lon = lastLon / 1e5; }
+        else if (tag === 11) { lastLat += sv(); lat = lastLat / 1e5; }
+        else varint();
+      } else if (wt === 2) {
+        const l = varint();
+        if (tag === 2) name = td.decode(buf.subarray(pos, pos + l));
+        else if (tag === 3) country = td.decode(buf.subarray(pos, pos + l));
+        else if (tag === 7) fc = td.decode(buf.subarray(pos, pos + l));
+        pos += l;
+      } else if (wt === 5) pos += 4; else if (wt === 1) pos += 8; else { pos = fine; }
+    }
+    pos = fine;
+    if (pop >= POP_MIN && fc !== 'PPLX' && fc !== 'PPLH' && fc !== 'PPLQ' && fc !== 'PPLW') {
+      const raggio = 4 + 6 * Math.min(1, Math.max(0, Math.log10(pop / POP_MIN) / Math.log10(200)));
+      out.push({ name, country, pop, lat, lon, raggio });
+    }
+  }
+  S.citta = out;
+  const perPaese = {};
+  out.forEach((c, i) => {
+    c.id = i;
+    const k = Math.floor(c.lat * 10) + ':' + Math.floor(c.lon * 10);
+    let cella = S.grigliaCitta.get(k); if (!cella) S.grigliaCitta.set(k, cella = []); cella.push(i);
+    (perPaese[c.country] = perPaese[c.country] || []).push(c);
+  });
+  for (const cc in perPaese) S.topCitta[cc] = perPaese[cc].sort((a, b) => b.pop - a.pop).slice(0, 10).map((c) => c.id);
+}
+
+function cittaVicina(lat, lon) {
+  const cy = Math.floor(lat * 10), cx = Math.floor(lon * 10);
+  const dx = Math.ceil(1.2 / Math.max(0.15, Math.cos(lat * Math.PI / 180)));
+  let best = -1, bs = 1;
+  for (let i = cy - 1; i <= cy + 1; i++) for (let j = cx - dx; j <= cx + dx; j++) {
+    const cella = S.grigliaCitta.get(i + ':' + j); if (!cella) continue;
+    for (const id of cella) {
+      const c = S.citta[id]; const d = haversine({ lat, lon }, c) / c.raggio;
+      if (d < bs) { bs = d; best = id; }
+    }
+  }
+  return best;
+}
+
+/* ================= Geocodifica dei punti ================= */
+async function geocodifica() {
+  const tutti = [];
+  for (const p of S.persone) for (const x of S.punti[p]) tutti.push(x);
+  const nuove = [];
+  let fatti = 0;
+  for (const x of tutti) {
+    const k = Math.round(x.lat * 200) + ',' + Math.round(x.lon * 200);
+    let g = S.cache.get(k);
+    if (!g) {
+      const F = trova(S.mondo, x.lon, x.lat, 15);
+      g = { cc: F ? F.id : null, rid: null, cid: -1, lat: x.lat, lon: x.lon, fatto: false };
+      if (g.cc) g.cid = cittaVicina(x.lat, x.lon);
+      S.cache.set(k, g); nuove.push(g);
+      if (++fatti % 1500 === 0) { stato('Riconosco i luoghi…', fmtNum.format(fatti) + ' posti analizzati'); await pausa(); }
+    }
+    x.g = g;
+  }
+  const paesi = [...new Set(nuove.map((g) => g.cc).filter(Boolean))].filter((cc) => !S.mappePaesi[cc]);
+  if (paesi.length) {
+    stato('Scarico le regioni…', paesi.length + ' paesi');
+    for (let i = 0; i < paesi.length; i += 6) await Promise.all(paesi.slice(i, i + 6).map(caricaMappaPaese));
+  }
+  for (const g of nuove) {
+    if (g.cc && !g.fatto) {
+      const mp = S.mappePaesi[g.cc];
+      if (mp && mp.feat.length) { const F = trova(mp.feat, g.lon, g.lat, 25); g.rid = F ? F.id : null; }
+    }
+    g.fatto = true;
+  }
+}
+
+/* ================= Statistiche ================= */
+function intervallo() {
+  const ora = Date.now() / 1000, d = new Date();
+  switch (S.periodo) {
+    case 'oggi': return [new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 1000, Infinity];
+    case '7': return [ora - 7 * 86400, Infinity];
+    case '30': return [ora - 30 * 86400, Infinity];
+    case 'anno': return [new Date(d.getFullYear(), 0, 1).getTime() / 1000, Infinity];
+    case 'tutto': return [-Infinity, Infinity];
+    default: { const y = +S.periodo; return [new Date(y, 0, 1).getTime() / 1000, new Date(y + 1, 0, 1).getTime() / 1000]; }
+  }
+}
+function aggiungi(map, k, t, dur) {
+  let e = map.get(k);
+  if (!e) map.set(k, e = { durata: 0, primo: t, ultimo: t });
+  e.durata += dur; if (t < e.primo) e.primo = t; if (t > e.ultimo) e.ultimo = t;
+}
+function statPersona(pts, persona) {
+  const paesi = new Map(), regioni = new Map(), soste = []; let km = 0, run = null;
+  const chiudi = (r) => {
+    if (!r || r.durata < SOGLIA) return;
+    const u = soste[soste.length - 1];
+    if (u && u.cid === r.cid && r.inizio - u.fine < UNIONE_SOSTE) { u.fine = r.fine; u.durata += r.durata; }
+    else soste.push({ cid: r.cid, inizio: r.inizio, fine: r.fine, durata: r.durata, persona });
+  };
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], n = pts[i + 1];
+    const dt = n ? n.t - p.t : 600;
+    const dur = Math.max(0, Math.min(dt, MAX_DUR));
+    const g = p.g || {};
+    if (g.cc) aggiungi(paesi, g.cc, p.t, dur);
+    if (g.rid) aggiungi(regioni, g.rid, p.t, dur);
+    if (n && dt > 0 && dt <= 21600) { const d = haversine(p, n); if (d / (dt / 3600) < 1000) km += d; }
+    const cid = g.cid >= 0 ? g.cid : -1;
+    if (run && run.cid === cid) { run.durata += dur; run.fine = p.t + Math.min(dur, 600); }
+    else { chiudi(run); run = cid >= 0 ? { cid, inizio: p.t, fine: p.t + Math.min(dur, 600), durata: dur } : null; }
+  }
+  chiudi(run);
+  return { paesi, regioni, soste, km, n: pts.length };
+}
+function unisci(lista) {
+  const paesi = new Map(), regioni = new Map(); let soste = [], km = 0, n = 0;
+  const fondi = (dst, src) => src.forEach((e, k) => {
+    const d = dst.get(k);
+    if (!d) dst.set(k, { ...e }); else { d.durata += e.durata; d.primo = Math.min(d.primo, e.primo); d.ultimo = Math.max(d.ultimo, e.ultimo); }
+  });
+  for (const s of lista) { fondi(paesi, s.paesi); fondi(regioni, s.regioni); soste = soste.concat(s.soste); km += s.km; n += s.n; }
+  soste.sort((a, b) => a.inizio - b.inizio);
+  return { paesi, regioni, soste, km, n };
+}
+function calcola() {
+  const [da, a] = intervallo();
+  S.stat = {};
+  for (const p of S.persone) S.stat[p] = statPersona(S.punti[p].filter((x) => x.t >= da && x.t < a), p);
+  S.statTutti = unisci(Object.values(S.stat));
+}
+const statCorrente = () => (S.persona === 'Tutti' ? S.statTutti : S.stat[S.persona]);
+const visitati = (map) => [...map.entries()].filter(([, e]) => e.durata >= SOGLIA);
+function percentuale(st, cc) {
+  const mp = S.mappePaesi[cc];
+  if (!mp || !mp.tot) return st.paesi.get(cc) && st.paesi.get(cc).durata >= SOGLIA ? 100 : 0;
+  const n = visitati(st.regioni).filter(([k]) => k.indexOf(cc + '-') === 0).length;
+  return Math.round(n / mp.tot * 100);
+}
+function classificaCitta(st) {
+  const m = new Map();
+  for (const s of st.soste) {
+    let e = m.get(s.cid);
+    if (!e) m.set(s.cid, e = { cid: s.cid, visite: [], giorni: new Set() });
+    e.visite.push(s);
+    giorniDistinti(s.inizio, s.fine).forEach((g) => e.giorni.add(g));
+  }
+  return [...m.values()].sort((a, b) => b.visite.length - a.visite.length || b.giorni.size - a.giorni.size);
+}
+
+/* ================= Disegno: persone e periodo ================= */
+function disegnaPersone() {
+  const el = $('persone');
+  const voci = ['Tutti', ...S.persone];
+  el.innerHTML = voci.map((p) => `<button class="chip" data-p="${esc(p)}" aria-pressed="${p === S.persona}">${p === 'Tutti' ? '' : `<span class="dot" style="background:${S.colore[p]}"></span>`}${esc(p)}</button>`).join('');
+  el.querySelectorAll('.chip').forEach((b) => b.onclick = () => { S.persona = b.dataset.p; salvaPref(); disegnaPersone(); disegnaTutto(); });
+}
+function disegnaPeriodi() {
+  const anni = new Set();
+  for (const p of S.persone) for (const x of S.punti[p]) anni.add(new Date(x.t * 1000).getFullYear());
+  const sel = $('periodo');
+  [...sel.querySelectorAll('option[data-anno]')].forEach((o) => o.remove());
+  [...anni].sort((a, b) => b - a).forEach((y) => { const o = document.createElement('option'); o.value = y; o.textContent = 'Solo ' + y; o.dataset.anno = '1'; sel.appendChild(o); });
+  if (![...sel.options].some((o) => o.value === S.periodo)) S.periodo = 'tutto';
+  sel.value = S.periodo;
+}
+
+/* ================= Disegno: mappa ================= */
+function stileTile() { return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark_all' : 'rastertiles/voyager'; }
+function disegnaMappa() {
+  if (!S.mappa) {
+    S.mappa = L.map('mappa', { preferCanvas: true, zoomControl: false, worldCopyJump: true }).setView([44.8, 10.3], 5);
+    L.control.zoom({ position: 'topright' }).addTo(S.mappa);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/' + stileTile() + '/{z}/{x}/{y}{r}.png', {
+      maxZoom: 19, subdomains: 'abcd', attribution: '© OpenStreetMap · © CARTO'
+    }).addTo(S.mappa);
+    S.strato = L.layerGroup().addTo(S.mappa);
+  }
+  S.strato.clearLayers();
+  const [da, a] = intervallo();
+  const chi = S.persona === 'Tutti' ? S.persone : [S.persona];
+  const limiti = [];
+  let totPunti = 0;
+  for (const p of chi) {
+    const pts = S.punti[p].filter((x) => x.t >= da && x.t < a);
+    totPunti += pts.length;
+    const passo = Math.max(1, Math.floor(pts.length / 40000));
+    let tratto = [];
+    const linee = [];
+    for (let i = 0; i < pts.length; i += passo) {
+      const x = pts[i], prec = pts[i - passo];
+      if (prec && (x.t - prec.t > 10800 || Math.abs(x.lon - prec.lon) > 180)) { if (tratto.length > 1) linee.push(tratto); tratto = []; }
+      tratto.push([x.lat, x.lon]);
+    }
+    if (tratto.length > 1) linee.push(tratto);
+    if (linee.length) L.polyline(linee, { color: S.colore[p], weight: 2.5, opacity: 0.75 }).addTo(S.strato);
+    for (const s of S.stat[p].soste) {
+      const c = S.citta[s.cid];
+      const ore = s.durata / 3600;
+      L.circleMarker([c.lat, c.lon], { radius: Math.min(11, 4 + Math.log2(1 + ore)), color: S.colore[p], weight: 2, fillColor: S.colore[p], fillOpacity: 0.35 })
+        .bindPopup(`<b>${esc(c.name)}</b> ${bandiera(c.country)}<br>${esc(periodoVisita(s.inizio, s.fine))}${S.persona === 'Tutti' ? '<br>' + esc(p) : ''}`)
+        .addTo(S.strato);
+      limiti.push([c.lat, c.lon]);
+    }
+    if (pts.length) { limiti.push([pts[0].lat, pts[0].lon]); limiti.push([pts[pts.length - 1].lat, pts[pts.length - 1].lon]); }
+  }
+  const info = $('mapInfo');
+  if (!totPunti) { info.hidden = false; info.textContent = 'Nessuno spostamento in questo periodo.'; }
+  else {
+    const st = statCorrente();
+    info.hidden = false;
+    info.innerHTML = `<b class="num">${fmtNum.format(Math.round(st.km))} km</b> percorsi · <span class="num">${st.soste.length}</span> visite in città`;
+  }
+  if (limiti.length) S.mappa.fitBounds(L.latLngBounds(limiti).pad(0.1), { maxZoom: 13, animate: !S.primaVolta });
+  S.primaVolta = false;
+  setTimeout(() => S.mappa.invalidateSize(), 50);
+}
+
+/* ================= Disegno: bandiere ================= */
+function disegnaBandiere() {
+  const st = statCorrente();
+  const vis = new Set(visitati(st.paesi).map(([k]) => k));
+  const visOnu = [...vis].filter((cc) => ONU_SET.has(cc)).length;
+  const presenti = new Set(S.mondo.map((F) => F.id));
+  const elenco = Object.keys(S.c2).filter((cc) => presenti.has(cc));
+  const regioniVis = visitati(st.regioni).length;
+  const cittaVis = new Set(st.soste.map((s) => s.cid)).size;
+
+  const perCont = {};
+  for (const cc of elenco) { const c = S.c2[cc].continent_code || 'AN'; (perCont[c] = perCont[c] || []).push(cc); }
+  for (const c in perCont) perCont[c].sort((a, b) => nomePaese(a).localeCompare(nomePaese(b), 'it'));
+
+  let html = `<div class="riassunto">
+      <div><div class="eyebrow">Paesi visitati</div><div class="grande num">${visOnu}</div></div>
+      <div class="sotto">su ${ONU.length} paesi del mondo${vis.size > visOnu ? ` · più ${vis.size - visOnu} territori` : ''}</div>
+    </div>
+    <div class="minis">
+      <div class="mini"><b class="num">${regioniVis}</b><span>regioni</span></div>
+      <div class="mini"><b class="num">${cittaVis}</b><span>città</span></div>
+      <div class="mini"><b class="num">${Math.round(visOnu / ONU.length * 100)}%</b><span>del mondo</span></div>
+    </div>
+    <div class="continenti">${ORDINE_CONT.filter((c) => perCont[c] && c !== 'AN').map((c) => {
+      const tot = perCont[c].filter((cc) => ONU_SET.has(cc)).length;
+      const v = perCont[c].filter((cc) => ONU_SET.has(cc) && vis.has(cc)).length;
+      return `<div><div class="cont-nome"><span>${CONTINENTI[c]}</span><span class="num">${v}/${tot}</span></div><div class="barra"><i style="width:${tot ? v / tot * 100 : 0}%"></i></div></div>`;
+    }).join('')}</div>
+    <label class="filtro"><input type="checkbox" id="soloVis" ${S.soloVisitati ? 'checked' : ''}> Mostra solo i paesi visitati</label>`;
+
+  for (const c of ORDINE_CONT) {
+    if (!perCont[c]) continue;
+    const lista = perCont[c].filter((cc) => !S.soloVisitati || vis.has(cc));
+    if (!lista.length) continue;
+    const v = perCont[c].filter((cc) => vis.has(cc)).length;
+    html += `<section class="gruppo"><h2>${CONTINENTI[c]} <small class="num">${v} visitati</small></h2><div class="griglia">${lista.map((cc) => {
+      const si = vis.has(cc);
+      return `<button class="band ${si ? 'si' : ''}" data-cc="${cc}" aria-label="${esc(nomePaese(cc))}${si ? ', visitato' : ''}">
+        <span class="f">${bandiera(cc)}</span><span class="n">${esc(nomePaese(cc))}</span><span class="p num">${si ? percentuale(st, cc) + '%' : ''}</span></button>`;
+    }).join('')}</div></section>`;
+  }
+  if (S.soloVisitati && !vis.size) html += '<p class="vuoto">Ancora nessun paese in questo periodo.</p>';
+  $('bandiere').innerHTML = html;
+  $('soloVis').onchange = (e) => { S.soloVisitati = e.target.checked; salvaPref(); disegnaBandiere(); };
+  $('bandiere').querySelectorAll('.band').forEach((b) => b.onclick = () => apriPaese(b.dataset.cc));
+}
+
+async function apriPaese(cc) {
+  const corpo = $('schedaCorpo');
+  $('scheda').hidden = false;
+  corpo.innerHTML = `<div class="scheda-testa"><span class="f">${bandiera(cc)}</span><h2>${esc(nomePaese(cc))}</h2><button class="chiudi" id="chiudiScheda" aria-label="Chiudi">×</button></div><p class="nota">Carico le regioni…</p>`;
+  $('chiudiScheda').onclick = chiudiScheda;
+  const mp = await caricaMappaPaese(cc);
+  const st = statCorrente();
+  const pct = percentuale(st, cc);
+  const regVis = new Map(visitati(st.regioni).filter(([k]) => k.indexOf(cc + '-') === 0));
+  const visite = classificaCitta(st);
+  const perCid = new Map(visite.map((v) => [v.cid, v]));
+  const top = S.topCitta[cc] || [];
+  const pe = st.paesi.get(cc);
+  const visitato = pe && pe.durata >= SOGLIA;
+  const regioni = mp.feat.slice().sort((a, b) => a.name.localeCompare(b.name, 'it'));
+
+  corpo.innerHTML = `
+    <div class="scheda-testa"><span class="f">${bandiera(cc)}</span><h2>${esc(nomePaese(cc))}</h2><button class="chiudi" id="chiudiScheda" aria-label="Chiudi">×</button></div>
+    <div class="riassunto">
+      <div><div class="eyebrow">Visitato</div><div class="grande num">${pct}%</div></div>
+      <div class="sotto">${mp.tot ? `${regVis.size} regioni su ${mp.tot}` : (visitato ? 'paese visitato' : 'non ancora visitato')}${visitato ? `<br>prima volta: ${fmtData.format(new Date(pe.primo * 1000))}` : ''}</div>
+    </div>
+    ${mp.tot ? '<div id="miniMappa"></div>' : ''}
+    ${top.length ? `<section class="gruppo"><h2>Città principali <small class="num">${top.filter((id) => perCid.has(id)).length} su ${top.length}</small></h2>
+      <div class="medaglie">${top.map((id) => { const v = perCid.get(id); return `<span class="medaglia ${v ? 'si' : ''}">${esc(S.citta[id].name)}${v ? ' · ' + v.visite.length : ''}</span>`; }).join('')}</div></section>` : ''}
+    ${mp.tot ? `<section class="gruppo"><h2>Regioni</h2><div class="regioni">${regioni.map((F) => {
+      const e = regVis.get(F.id);
+      return `<div class="${e ? 'si' : ''}"><span>${esc(F.name)}</span>${e ? `<small>${fmtData.format(new Date(e.primo * 1000))}</small>` : ''}</div>`;
+    }).join('')}</div></section>` : ''}`;
+  $('chiudiScheda').onclick = chiudiScheda;
+
+  if (mp.tot) {
+    const css = getComputedStyle(document.documentElement);
+    const acc = css.getPropertyValue('--accent').trim(), off = css.getPropertyValue('--off').trim();
+    const m = L.map('miniMappa', { zoomControl: false, attributionControl: false, dragging: true, scrollWheelZoom: false });
+    const strato = L.geoJSON({ type: 'FeatureCollection', features: mp.feat.map((F) => F.geo) }, {
+      style: (f) => {
+        const si = regVis.has(String(f.id || (f.properties || {}).id));
+        return { color: '#ffffff', weight: 1, fillColor: si ? acc : off, fillOpacity: si ? 0.85 : 0.6 };
+      },
+      onEachFeature: (f, l) => l.bindTooltip((f.properties || {}).name || '')
+    }).addTo(m);
+    m.fitBounds(strato.getBounds(), { padding: [8, 8] });
+    S.miniMappa = m;
+  }
+}
+function chiudiScheda() { $('scheda').hidden = true; if (S.miniMappa) { S.miniMappa.remove(); S.miniMappa = null; } }
+
+/* ================= Disegno: città ================= */
+function disegnaCitta() {
+  const st = statCorrente();
+  const tutte = classificaCitta(st);
+  const q = S.cercaCitta.trim().toLowerCase();
+  const lista = tutte.filter((v) => !q || S.citta[v.cid].name.toLowerCase().includes(q)).slice(0, 150);
+  let html = `<div class="riassunto">
+      <div><div class="eyebrow">Città visitate</div><div class="grande num">${tutte.length}</div></div>
+      <div class="sotto">${fmtNum.format(st.soste.length)} visite in tutto</div>
+    </div>
+    <input class="cerca" id="cercaCitta" type="search" placeholder="Cerca una città" value="${esc(S.cercaCitta)}" aria-label="Cerca una città">`;
+  if (!lista.length) html += `<p class="vuoto">${q ? 'Nessuna città trovata.' : 'Ancora nessuna visita in questo periodo.'}</p>`;
+  else html += `<div class="lista">${lista.map((v) => {
+    const c = S.citta[v.cid], pos = tutte.indexOf(v) + 1, ultima = v.visite.reduce((a, b) => (b.fine > a.fine ? b : a));
+    const aperta = S.aperta[v.cid];
+    return `<button class="voce" data-cid="${v.cid}" aria-expanded="${!!aperta}">
+        <span class="pos num">${pos}</span>
+        <span class="nome"><b>${bandiera(c.country)} ${esc(c.name)}</b><span>ultima: ${esc(fmtData.format(new Date(ultima.fine * 1000)))}</span></span>
+        <span class="cnt"><b class="num">${v.visite.length}</b><span>${v.visite.length === 1 ? 'visita' : 'visite'} · ${v.giorni.size} gg</span></span>
+      </button>${aperta ? `<div class="dettaglio">${v.visite.slice().reverse().map((s) => `<span>${esc(periodoVisita(s.inizio, s.fine))}${S.persona === 'Tutti' ? ' · ' + esc(s.persona) : ''}</span>`).join('')}</div>` : ''}`;
+  }).join('')}</div>`;
+  $('citta').innerHTML = html;
+  const inp = $('cercaCitta');
+  inp.oninput = () => { S.cercaCitta = inp.value; disegnaCitta(); const n = $('cercaCitta'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+  $('citta').querySelectorAll('.voce').forEach((b) => b.onclick = () => { const id = +b.dataset.cid; S.aperta[id] = !S.aperta[id]; disegnaCitta(); });
+}
+
+/* ================= Disegno: sfida ================= */
+function disegnaSfida() {
+  if (!S.persone.length) { $('sfida').innerHTML = '<p class="vuoto">Ancora nessun dato.</p>'; return; }
+  const righe = S.persone.map((p) => {
+    const st = S.stat[p];
+    return {
+      p, paesi: visitati(st.paesi).filter(([k]) => ONU_SET.has(k)).length, regioni: visitati(st.regioni).length,
+      citta: new Set(st.soste.map((s) => s.cid)).size, km: Math.round(st.km),
+      ultimo: S.punti[p].length ? S.punti[p][S.punti[p].length - 1].t : null
+    };
+  });
+  const max = {}; ['paesi', 'regioni', 'citta', 'km'].forEach((k) => max[k] = Math.max(...righe.map((r) => r[k])));
+  righe.sort((a, b) => b.paesi - a.paesi || b.regioni - a.regioni || b.citta - a.citta);
+  const met = (r, k, nome) => `<div class="metrica ${righe.length > 1 && r[k] === max[k] && r[k] > 0 ? 'top' : ''}"><b class="num">${fmtNum.format(r[k])}</b><span>${nome}</span></div>`;
+  $('sfida').innerHTML = `<div><div class="eyebrow">Classifica</div><h2 style="font-size:24px">Chi ha visto più mondo</h2></div>
+    <div class="sfida">${righe.map((r, i) => `<article class="persona-card">
+      <header><span class="dot" style="background:${S.colore[r.p]}"></span><h3>${i + 1}. ${esc(r.p)}</h3></header>
+      <div class="metriche">${met(r, 'paesi', 'paesi')}${met(r, 'regioni', 'regioni')}${met(r, 'citta', 'città')}${met(r, 'km', 'km')}</div>
+    </article>`).join('')}</div>
+    <p class="nota">La stella indica chi è in testa in quella voce. Il periodo scelto in alto vale anche qui.</p>`;
+}
+
+/* ================= Disegno: altro (stato e import) ================= */
+function disegnaAltro() {
+  const righe = S.persone.map((p) => {
+    const pts = S.punti[p]; const u = pts.length ? pts[pts.length - 1].t : null;
+    const ore = u ? (Date.now() / 1000 - u) / 3600 : Infinity;
+    const cls = ore < 3 ? 'ok' : ore < 24 ? 'warn' : 'ko';
+    return `<div><span><b>${esc(p)}</b> · ${fmtNum.format(pts.length)} punti</span><span class="${cls}">${u ? 'ultimo punto ' + fraTempo(u) : 'nessun punto'}</span></div>`;
+  }).join('');
+  $('altro').innerHTML = `
+    <section class="box">
+      <h2>Telefoni</h2>
+      <div class="stato-tel">${righe || '<p>Nessun telefono ha ancora inviato punti.</p>'}</div>
+      <p class="nota">Se un telefono non manda punti da più di un giorno, di solito Android ha bloccato GPSLogger per risparmiare batteria.</p>
+      <button class="btn secondario" id="aggiorna">Aggiorna i dati</button>
+    </section>
+    <section class="box">
+      <h2>Importa la cronologia di Google Maps</h2>
+      <p>Sul telefono: Impostazioni → Posizione → Servizi di localizzazione → Cronologia → Esporta i dati della cronologia. Poi scegli qui il file che hai salvato. Funzionano anche i vecchi file di Google Takeout (Records.json o i file mensili).</p>
+      <label class="campo" for="impPersona">Di chi è la cronologia
+        <input id="impPersona" list="elencoPersone" placeholder="Per esempio Andrea" value="${esc(S.persona !== 'Tutti' ? S.persona : '')}">
+      </label>
+      <datalist id="elencoPersone">${S.persone.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>
+      <label class="campo" for="impFile">File della cronologia (.json)
+        <input id="impFile" type="file" accept=".json,application/json" multiple>
+      </label>
+      <button class="btn" id="impVai">Importa</button>
+      <p class="nota" id="impStato">${esc(S.msgImport || 'Se importi di nuovo per la stessa persona, l\'import precedente viene sostituito.')}</p>
+    </section>
+    <section class="box">
+      <h2>Collegamento</h2>
+      <p>Manda questo link ai tuoi fratelli: aprendolo una volta, Meridiano si collega da solo al vostro Foglio. Contiene la parola segreta, quindi non darlo ad altri.</p>
+      <div class="copia"><input id="linkFratelli" readonly value="${esc(linkFratelli())}" aria-label="Link per i fratelli"><button class="btn secondario" id="copiaLink">Copia</button></div>
+      <p class="nota">Per installarla: in Chrome, menu ⋮ → Installa app (o Aggiungi a schermata Home).</p>
+      <button class="btn secondario" id="cambiaCfg">Cambia collegamento</button>
+    </section>
+    <section class="box">
+      <h2>Come conto</h2>
+      <p>Un paese, una regione o una città contano come visitati se ci siete stati almeno 15 minuti. Una visita in città è un periodo passato lì: più giorni di fila valgono una visita sola, se ci tornate dopo è una visita nuova. La percentuale di un paese è la quota delle sue regioni visitate. Le città principali sono le 10 più popolose di ogni paese.</p>
+    </section>`;
+  $('aggiorna').onclick = () => avvia(true);
+  $('copiaLink').onclick = () => {
+    const inp = $('linkFratelli'), b = $('copiaLink');
+    const fatto = () => { b.textContent = 'Copiato'; setTimeout(() => b.textContent = 'Copia', 1800); };
+    try { navigator.clipboard.writeText(inp.value).then(fatto, () => { inp.select(); }); } catch (e) { inp.select(); }
+  };
+  $('cambiaCfg').onclick = () => chiediConfig();
+  $('impVai').onclick = importaCronologia;
+}
+
+/* ================= Import cronologia ================= */
+const RE_COORD = /(-?\d+(?:\.\d+)?)°?\s*,\s*(-?\d+(?:\.\d+)?)/;
+function coord(s) {
+  if (!s) return null;
+  if (typeof s === 'object') {
+    if (s.latitudeE7 !== undefined) return [s.latitudeE7 / 1e7, s.longitudeE7 / 1e7];
+    if (s.latE7 !== undefined) return [s.latE7 / 1e7, s.lngE7 / 1e7];
+    if (s.latLng) return coord(s.latLng);
+    if (s.LatLng) return coord(s.LatLng);
+    if (s.placeLocation) return coord(s.placeLocation);
+    if (s.point) return coord(s.point);
+    return null;
+  }
+  const m = RE_COORD.exec(String(s)); if (!m) return null;
+  const lat = +m[1], lon = +m[2];
+  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0) ? [lat, lon] : null;
+}
+function ts(x) {
+  if (x === undefined || x === null || x === '') return NaN;
+  if (typeof x === 'number' || /^\d+$/.test(x)) { const n = +x; return n > 1e11 ? Math.floor(n / 1000) : n; }
+  return Math.floor(Date.parse(x) / 1000);
+}
+function estraiPunti(obj, out) {
+  const add = (c, t) => { if (c && isFinite(t)) out.push([t, c[0], c[1]]); };
+  const sosta = (c, t0, t1) => {
+    if (!c || !isFinite(t0)) return;
+    if (!isFinite(t1) || t1 < t0) t1 = t0;
+    for (let t = t0; t < t1; t += 3600) add(c, t);
+    add(c, t1);
+  };
+  if (Array.isArray(obj)) {               // formato del telefono (iPhone / app Maps)
+    for (const it of obj) {
+      const t0 = ts(it.startTime), t1 = ts(it.endTime);
+      if (it.visit) sosta(coord(it.visit.topCandidate && it.visit.topCandidate.placeLocation), t0, t1);
+      if (it.activity) { add(coord(it.activity.start), t0); add(coord(it.activity.end), t1); }
+      if (it.timelinePath) for (const p of it.timelinePath) add(coord(p.point), t0 + (+p.durationMinutesOffsetFromStartTime || 0) * 60);
+    }
+    return;
+  }
+  if (obj.semanticSegments) {             // formato Android attuale (Timeline.json)
+    for (const s of obj.semanticSegments) {
+      const t0 = ts(s.startTime), t1 = ts(s.endTime);
+      if (s.timelinePath) for (const p of s.timelinePath) add(coord(p.point), ts(p.time));
+      if (s.visit) sosta(coord(s.visit.topCandidate && s.visit.topCandidate.placeLocation), t0, t1);
+      if (s.activity) { add(coord(s.activity.start), t0); add(coord(s.activity.end), t1); }
+    }
+  }
+  if (obj.rawSignals) for (const r of obj.rawSignals) if (r.position) add(coord(r.position.LatLng || r.position.latLng), ts(r.position.timestamp));
+  if (obj.locations) for (const l of obj.locations) add(coord(l), ts(l.timestamp || l.timestampMs)); // Records.json
+  if (obj.timelineObjects) {              // vecchi file mensili di Takeout
+    for (const o of obj.timelineObjects) {
+      if (o.placeVisit) { const d = o.placeVisit.duration || {}; sosta(coord(o.placeVisit.location), ts(d.startTimestamp || d.startTimestampMs), ts(d.endTimestamp || d.endTimestampMs)); }
+      if (o.activitySegment) {
+        const a = o.activitySegment, d = a.duration || {}, t0 = ts(d.startTimestamp || d.startTimestampMs), t1 = ts(d.endTimestamp || d.endTimestampMs);
+        add(coord(a.startLocation), t0); add(coord(a.endLocation), t1);
+        const wp = (a.waypointPath && a.waypointPath.waypoints) || [];
+        wp.forEach((w, i) => add(coord(w), t0 + (t1 - t0) * (i + 1) / (wp.length + 1)));
+      }
+    }
+  }
+}
+function dirada(righe) {
+  righe.sort((a, b) => a[0] - b[0]);
+  const out = []; let u = null;
+  for (const r of righe) {
+    if (u) {
+      const m = haversine({ lat: u[1], lon: u[2] }, { lat: r[1], lon: r[2] }) * 1000;
+      if (m < 150 && r[0] - u[0] < 1200) continue;
+    }
+    const x = [r[0], Math.round(r[1] * 1e5) / 1e5, Math.round(r[2] * 1e5) / 1e5];
+    out.push(x); u = x;
+  }
+  return out;
+}
+async function importaCronologia() {
+  const persona = $('impPersona').value.trim();
+  const files = [...$('impFile').files];
+  const msg = $('impStato'), btn = $('impVai');
+  if (!persona) { msg.textContent = 'Scrivi di chi è la cronologia.'; return; }
+  if (!files.length) { msg.textContent = 'Scegli il file della cronologia.'; return; }
+  btn.disabled = true;
+  try {
+    const righe = [];
+    for (const f of files) {
+      msg.textContent = 'Leggo ' + f.name + '…'; await pausa();
+      let obj;
+      try { obj = JSON.parse(await f.text()); } catch (e) { throw new Error(f.name + ' non è un file della cronologia leggibile.'); }
+      estraiPunti(obj, righe);
+    }
+    const punti = dirada(righe);
+    if (!punti.length) throw new Error('Nel file non ho trovato posizioni. Controlla di aver scelto il file esportato dalla Cronologia.');
+    const LOTTO = 15000;
+    for (let i = 0; i < punti.length; i += LOTTO) {
+      msg.textContent = `Carico ${fmtNum.format(Math.min(i + LOTTO, punti.length))} di ${fmtNum.format(punti.length)} punti…`;
+      await inviaImport(persona, punti.slice(i, i + LOTTO), i === 0);
+    }
+    msg.textContent = `Fatto: ${fmtNum.format(punti.length)} punti importati per ${persona}. Ricalcolo…`;
+    S.msgImport = `Fatto: ${fmtNum.format(punti.length)} punti importati per ${persona}.`;
+    await avvia(true);
+  } catch (e) {
+    msg.textContent = 'Import non riuscito: ' + (e && e.message ? e.message : e);
+  } finally { btn.disabled = false; }
+}
+
+/* ================= Navigazione ================= */
+function mostra(v) {
+  S.vista = v; salvaPref();
+  document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.v === v)));
+  document.querySelectorAll('.vista').forEach((s) => s.hidden = s.id !== 'v-' + v);
+  disegnaVista();
+}
+function disegnaVista() {
+  if (S.vista === 'mappa') disegnaMappa();
+  else if (S.vista === 'bandiere') disegnaBandiere();
+  else if (S.vista === 'citta') disegnaCitta();
+  else if (S.vista === 'sfida') disegnaSfida();
+  else disegnaAltro();
+}
+function disegnaTutto() { calcola(); disegnaVista(); }
+function salvaPref() { try { localStorage.setItem('atlante', JSON.stringify({ persona: S.persona, vista: S.vista, periodo: S.periodo, solo: S.soloVisitati })); } catch (e) {} }
+function leggiPref() { try { const p = JSON.parse(localStorage.getItem('atlante') || '{}'); if (p.vista) S.vista = p.vista; if (p.persona) S.persona = p.persona; if (p.periodo) S.periodo = p.periodo; S.soloVisitati = !!p.solo; } catch (e) {} }
+
+/* ================= Avvio ================= */
+function leggiTesto(testo) {
+  const punti = {};
+  for (const riga of testo.split('\n')) {
+    if (!riga) continue;
+    const c = riga.split('\t'); if (c.length < 4) continue;
+    const t = +c[1], lat = +c[2], lon = +c[3];
+    if (!isFinite(t) || !isFinite(lat) || !isFinite(lon)) continue;
+    (punti[c[0]] = punti[c[0]] || []).push({ t, lat, lon });
+  }
+  for (const p in punti) {
+    punti[p].sort((a, b) => a.t - b.t);
+    punti[p] = punti[p].filter((x, i, arr) => i === 0 || x.t !== arr[i - 1].t);
+  }
+  S.punti = punti;
+  S.persone = Object.keys(punti).sort((a, b) => a.localeCompare(b, 'it'));
+  S.persone.forEach((p, i) => S.colore[p] = COLORI[i % COLORI.length]);
+  if (S.persona !== 'Tutti' && !punti[S.persona]) S.persona = 'Tutti';
+}
+
+let geoPronta = null;
+async function avvia(soloDati) {
+  const ov = $('caricamento');
+  ov.hidden = false; $('giro').hidden = false;
+  try {
+    if (!S.idScript || !S.chiave) { chiediConfig(); return; }
+    $('config').hidden = true;
+    stato('Apro Meridiano…', 'Scarico i vostri spostamenti, i confini e le città del mondo.');
+    if (!geoPronta) geoPronta = Promise.all([caricaMondo(), caricaCitta()]);
+    const [testo] = await Promise.all([leggiDati(), geoPronta]);
+    leggiTesto(testo || '');
+    await geocodifica();
+    disegnaPersone(); disegnaPeriodi();
+    calcola();
+    ov.hidden = true;
+    if (soloDati) disegnaVista(); else mostra(S.vista);
+  } catch (e) {
+    geoPronta = null;
+    $('giro').hidden = true;
+    const msg = (e && e.message) ? e.message : String(e);
+    if (/parola segreta|pagina di accesso|contattare il Foglio/i.test(msg)) chiediConfig(msg);
+    else stato('Non riesco ad aprire Meridiano', msg);
+  }
+}
+
+document.querySelectorAll('.tab').forEach((t) => t.onclick = () => mostra(t.dataset.v));
+$('periodo').onchange = (e) => { S.periodo = e.target.value; salvaPref(); disegnaTutto(); };
+$('scheda').onclick = (e) => { if (e.target.id === 'scheda') chiudiScheda(); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('scheda').hidden) chiudiScheda(); });
+leggiPref();
+leggiConfig();
+avvia(false);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
