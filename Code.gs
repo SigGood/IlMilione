@@ -48,9 +48,12 @@ function registraPunto_(p) {
   const acc = parseFloat(p.acc);
   if (isFinite(acc) && acc > 1000) return 'OK (scartato: poco preciso)';
 
-  let t = parseInt(p.t, 10);
-  if (!isFinite(t)) t = Math.floor(Date.now() / 1000);
-  if (t > 1e11) t = Math.floor(t / 1000); // arrivato in millisecondi
+  // L'ora può arrivare come numero (secondi o millisecondi) o come data (%TIME di GPSLogger)
+  const grezzo = String(p.t || '').trim();
+  let t = /^\d+(\.\d+)?$/.test(grezzo) ? Number(grezzo) : Date.parse(grezzo) / 1000;
+  if (!isFinite(t) || t <= 0) t = Date.now() / 1000;
+  if (t > 1e11) t = t / 1000; // arrivato in millisecondi
+  t = Math.floor(t);
 
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
