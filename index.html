@@ -157,6 +157,17 @@ main { flex: 1; min-height: 0; position: relative; }
 .stato-tel div { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
 .ok { color: #2f9e62; } .warn { color: #c98a00; } .ko { color: #d43c2c; }
 .nota { font-size: 13px; color: var(--muted); }
+.suggerimenti { display: flex; flex-direction: column; border-radius: 8px; overflow: hidden; }
+.suggerimenti:not(:empty) { border: 1px solid var(--line); margin-top: 4px; }
+.suggerimenti button { border: 0; border-top: 1px solid var(--line); background: var(--surface); text-align: left; padding: 9px 10px; color: var(--ink); }
+.suggerimenti button:first-child { border-top: 0; }
+.suggerimenti small { color: var(--muted); }
+.date { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.date .campo { min-width: 0; }
+.viaggi { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.viaggio { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.viaggio small { color: var(--muted); }
+.btn.piccolo { padding: 6px 10px; font-size: 13px; align-self: center; }
 
 .overlay { position: fixed; inset: 0; z-index: 2000; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
 .giro { width: 46px; height: 46px; border-radius: 50%; border: 4px solid var(--off); border-top-color: var(--accent); animation: giro 0.9s linear infinite; }
@@ -269,6 +280,8 @@ const ONU_SET = new Set(ONU);
 const CONTINENTI = { EU: 'Europa', AS: 'Asia', AF: 'Africa', NA: 'Nord e Centro America', SA: 'Sud America', OC: 'Oceania', AN: 'Antartide' };
 const ORDINE_CONT = ['EU', 'AS', 'AF', 'NA', 'SA', 'OC', 'AN'];
 
+const NOMI_IT = {"Rome|IT": "Roma", "Milan|IT": "Milano", "Naples|IT": "Napoli", "Turin|IT": "Torino", "Florence|IT": "Firenze", "Venice|IT": "Venezia", "Genoa|IT": "Genova", "Padua|IT": "Padova", "Mantua|IT": "Mantova", "Syracuse|IT": "Siracusa", "Leghorn|IT": "Livorno", "London|GB": "Londra", "Edinburgh|GB": "Edimburgo", "Paris|FR": "Parigi", "Marseille|FR": "Marsiglia", "Nice|FR": "Nizza", "Lyon|FR": "Lione", "Strasbourg|FR": "Strasburgo", "Toulouse|FR": "Tolosa", "Avignon|FR": "Avignone", "Lille|FR": "Lilla", "Munich|DE": "Monaco di Baviera", "Cologne|DE": "Colonia", "Berlin|DE": "Berlino", "Hamburg|DE": "Amburgo", "Frankfurt am Main|DE": "Francoforte", "Dresden|DE": "Dresda", "Nuremberg|DE": "Norimberga", "Stuttgart|DE": "Stoccarda", "Aachen|DE": "Aquisgrana", "Mainz|DE": "Magonza", "Trier|DE": "Treviri", "Leipzig|DE": "Lipsia", "Seville|ES": "Siviglia", "Barcelona|ES": "Barcellona", "Zaragoza|ES": "Saragozza", "Córdoba|ES": "Cordova", "Lisbon|PT": "Lisbona", "Brussels|BE": "Bruxelles", "Antwerp|BE": "Anversa", "Ghent|BE": "Gand", "The Hague|NL": "L'Aia", "Prague|CZ": "Praga", "Warsaw|PL": "Varsavia", "Kraków|PL": "Cracovia", "Krakow|PL": "Cracovia", "Moscow|RU": "Mosca", "Saint Petersburg|RU": "San Pietroburgo", "Athens|GR": "Atene", "Thessaloniki|GR": "Salonicco", "Geneva|CH": "Ginevra", "Zurich|CH": "Zurigo", "Bern|CH": "Berna", "Basel|CH": "Basilea", "Lausanne|CH": "Losanna", "Lucerne|CH": "Lucerna", "Salzburg|AT": "Salisburgo", "Copenhagen|DK": "Copenaghen", "Stockholm|SE": "Stoccolma", "Gothenburg|SE": "Göteborg", "Dublin|IE": "Dublino", "Bucharest|RO": "Bucarest", "Belgrade|RS": "Belgrado", "Split|HR": "Spalato", "Zadar|HR": "Zara", "Rijeka|HR": "Fiume", "Ljubljana|SI": "Lubiana", "Koper|SI": "Capodistria", "Cairo|EG": "Il Cairo", "Alexandria|EG": "Alessandria", "Beijing|CN": "Pechino", "New York City|US": "New York", "Philadelphia|US": "Filadelfia", "Mexico City|MX": "Città del Messico", "Jerusalem|IL": "Gerusalemme", "Tunis|TN": "Tunisi", "Algiers|DZ": "Algeri", "Valletta|MT": "La Valletta", "Kyiv|UA": "Kiev", "Marrakesh|MA": "Marrakech", "Fes|MA": "Fès", "Tangier|MA": "Tangeri", "New Delhi|IN": "Nuova Delhi"};
+const norm = (x) => String(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const fmtNum = new Intl.NumberFormat('it-IT');
 const fmtData = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
 const fmtGiorno = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' });
@@ -277,7 +290,7 @@ try { nomiPaesi = new Intl.DisplayNames(['it'], { type: 'region' }); } catch (e)
 
 /* ================= Stato ================= */
 const S = {
-  chiave: '', idScript: '', persone: [], punti: {}, colore: {},
+  chiave: '', idScript: '', viaggi: [], cittaScelta: -1, persone: [], punti: {}, colore: {},
   persona: 'Tutti', periodo: 'tutto', vista: 'mappa', soloVisitati: false,
   mondo: [], c2: {}, mappePaesi: {}, citta: [], grigliaCitta: new Map(), topCitta: {},
   cache: new Map(), stat: {}, statTutti: null,
@@ -345,10 +358,23 @@ async function leggiDati() {
   try { r = await fetch(urlScript() + '?azione=dati&k=' + encodeURIComponent(S.chiave), { cache: 'no-store' }); } catch (e) { throw erroreRete(e); }
   return controllaRisposta(await r.text());
 }
-async function inviaImport(persona, righe, primo, da) {
+async function leggiViaggi() {
+  let r;
+  try { r = await fetch(urlScript() + '?azione=viaggi&k=' + encodeURIComponent(S.chiave), { cache: 'no-store' }); } catch (e) { throw erroreRete(e); }
+  const t = controllaRisposta(await r.text());
+  try { return JSON.parse(t); } catch (e) { return []; }
+}
+async function invia(corpo) {
   let r;
   try {
-    r = await fetch(urlScript(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ azione: 'importa', k: S.chiave, persona, righe, primo, da }) });
+    r = await fetch(urlScript(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ k: S.chiave, ...corpo }) });
+  } catch (e) { throw erroreRete(e); }
+  return controllaRisposta(await r.text());
+}
+async function inviaImport(persona, righe, primo, da, tipo) {
+  let r;
+  try {
+    r = await fetch(urlScript(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ azione: 'importa', k: S.chiave, persona, righe, primo, da, tipo }) });
   } catch (e) { throw erroreRete(e); }
   return controllaRisposta(await r.text());
 }
@@ -480,7 +506,8 @@ async function caricaCitta() {
     pos = fine;
     if (pop >= POP_MIN && fc !== 'PPLX' && fc !== 'PPLH' && fc !== 'PPLQ' && fc !== 'PPLW') {
       const raggio = 4 + 6 * Math.min(1, Math.max(0, Math.log10(pop / POP_MIN) / Math.log10(200)));
-      out.push({ name, country, pop, lat, lon, raggio });
+      const nome = NOMI_IT[name + '|' + country] || name;
+      out.push({ name, nome, country, pop, lat, lon, raggio, cerca: norm(nome) + (nome !== name ? '|' + norm(name) : '') });
     }
   }
   S.citta = out;
@@ -567,7 +594,7 @@ function statPersona(pts, persona) {
   };
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i], n = pts[i + 1];
-    const dt = n ? n.t - p.t : 600;
+    const dt = n ? n.t - p.t : 3600; // l'ultimo punto vale un'ora
     const dur = Math.max(0, Math.min(dt, MAX_DUR));
     const g = p.g || {};
     if (g.cc) aggiungi(paesi, g.cc, p.t, dur);
@@ -664,7 +691,7 @@ function disegnaMappa() {
       const c = S.citta[s.cid];
       const ore = s.durata / 3600;
       L.circleMarker([c.lat, c.lon], { radius: Math.min(11, 4 + Math.log2(1 + ore)), color: S.colore[p], weight: 2, fillColor: S.colore[p], fillOpacity: 0.35 })
-        .bindPopup(`<b>${esc(c.name)}</b> ${bandiera(c.country)}<br>${esc(periodoVisita(s.inizio, s.fine))}${S.persona === 'Tutti' ? '<br>' + esc(p) : ''}`)
+        .bindPopup(`<b>${esc(c.nome)}</b> ${bandiera(c.country)}<br>${esc(periodoVisita(s.inizio, s.fine))}${S.persona === 'Tutti' ? '<br>' + esc(p) : ''}`)
         .addTo(S.strato);
       limiti.push([c.lat, c.lon]);
     }
@@ -753,7 +780,7 @@ async function apriPaese(cc) {
     </div>
     ${mp.tot ? '<div id="miniMappa"></div>' : ''}
     ${top.length ? `<section class="gruppo"><h2>Città principali <small class="num">${top.filter((id) => perCid.has(id)).length} su ${top.length}</small></h2>
-      <div class="medaglie">${top.map((id) => { const v = perCid.get(id); return `<span class="medaglia ${v ? 'si' : ''}">${esc(S.citta[id].name)}${v ? ' · ' + v.visite.length : ''}</span>`; }).join('')}</div></section>` : ''}
+      <div class="medaglie">${top.map((id) => { const v = perCid.get(id); return `<span class="medaglia ${v ? 'si' : ''}">${esc(S.citta[id].nome)}${v ? ' · ' + v.visite.length : ''}</span>`; }).join('')}</div></section>` : ''}
     ${mp.tot ? `<section class="gruppo"><h2>Regioni</h2><div class="regioni">${regioni.map((F) => {
       const e = regVis.get(F.id);
       return `<div class="${e ? 'si' : ''}"><span>${esc(F.name)}</span>${e ? `<small>${fmtData.format(new Date(e.primo * 1000))}</small>` : ''}</div>`;
@@ -781,8 +808,8 @@ function chiudiScheda() { $('scheda').hidden = true; if (S.miniMappa) { S.miniMa
 function disegnaCitta() {
   const st = statCorrente();
   const tutte = classificaCitta(st);
-  const q = S.cercaCitta.trim().toLowerCase();
-  const lista = tutte.filter((v) => !q || S.citta[v.cid].name.toLowerCase().includes(q)).slice(0, 150);
+  const q = norm(S.cercaCitta.trim());
+  const lista = tutte.filter((v) => !q || S.citta[v.cid].cerca.includes(q)).slice(0, 150);
   let html = `<div class="riassunto">
       <div><div class="eyebrow">Città visitate</div><div class="grande num">${tutte.length}</div></div>
       <div class="sotto">${fmtNum.format(st.soste.length)} visite in tutto</div>
@@ -794,7 +821,7 @@ function disegnaCitta() {
     const aperta = S.aperta[v.cid];
     return `<button class="voce" data-cid="${v.cid}" aria-expanded="${!!aperta}">
         <span class="pos num">${pos}</span>
-        <span class="nome"><b>${bandiera(c.country)} ${esc(c.name)}</b><span>ultima: ${esc(fmtData.format(new Date(ultima.fine * 1000)))}</span></span>
+        <span class="nome"><b>${bandiera(c.country)} ${esc(c.nome)}</b><span>ultima: ${esc(fmtData.format(new Date(ultima.fine * 1000)))}</span></span>
         <span class="cnt"><b class="num">${v.visite.length}</b><span>${v.visite.length === 1 ? 'visita' : 'visite'} · ${v.giorni.size} gg</span></span>
       </button>${aperta ? `<div class="dettaglio">${v.visite.slice().reverse().map((s) => `<span>${esc(periodoVisita(s.inizio, s.fine))}${S.persona === 'Tutti' ? ' · ' + esc(s.persona) : ''}</span>`).join('')}</div>` : ''}`;
   }).join('')}</div>`;
@@ -837,9 +864,27 @@ function disegnaAltro() {
   $('altro').innerHTML = `
     <section class="box">
       <h2>Dati</h2>
-      <div class="stato-tel">${righe || '<p>Nessun telefono ha ancora inviato punti.</p>'}</div>
+      <div class="stato-tel">${righe || '<p>Ancora nessun dato: importa la cronologia, le foto o aggiungi un viaggio qui sotto.</p>'}</div>
       <p class="nota">Qui vedi a quando risale l'ultimo punto di ognuno. Per aggiornare, esporta di nuovo la cronologia di Google e importala qui sotto.</p>
       <button class="btn secondario" id="aggiorna">Aggiorna i dati</button>
+    </section>
+    <section class="box">
+      <h2>Aggiungi un viaggio</h2>
+      <p>Per i viaggi che il telefono non ha registrato. Conta come gli altri per bandiere, regioni, città e sfida.</p>
+      <label class="campo" for="vPersona">Chi c'era
+        <input id="vPersona" list="elencoPersone" placeholder="Per esempio Andrea" value="${esc(S.persona !== 'Tutti' ? S.persona : '')}">
+      </label>
+      <div class="campo"><label for="vCitta">Città</label>
+        <input id="vCitta" type="search" autocomplete="off" placeholder="Scrivi il nome, per esempio Siviglia" value="${S.cittaScelta >= 0 ? esc(S.citta[S.cittaScelta].nome) : ''}">
+        <div class="suggerimenti" id="vSugg"></div>
+      </div>
+      <div class="date">
+        <label class="campo" for="vDa">Dal<input id="vDa" type="date"></label>
+        <label class="campo" for="vA">Al<input id="vA" type="date"></label>
+      </div>
+      <button class="btn" id="vAggiungi">Aggiungi il viaggio</button>
+      <p class="nota" id="vStato">${esc(S.msgViaggio || '')}</p>
+      ${elencoViaggi()}
     </section>
     <section class="box">
       <h2>Importa la cronologia di Google Maps</h2>
@@ -853,6 +898,18 @@ function disegnaAltro() {
       </label>
       <button class="btn" id="impVai">Importa</button>
       <p class="nota" id="impStato">${esc(S.msgImport || 'Puoi reimportare quando vuoi: i periodi già presenti vengono aggiornati senza doppioni, e lo storico più vecchio resta.')}</p>
+    </section>
+    <section class="box">
+      <h2>Importa dalle foto</h2>
+      <p>Ricostruisce i viaggi dal luogo salvato nelle foto. Da takeout.google.com scarica l'esportazione di Google Foto sul computer, poi scegli qui gli archivi .zip, anche più di uno. Leggo solo data e luogo di ogni foto: le foto restano sul tuo computer.</p>
+      <label class="campo" for="fPersona">Di chi sono le foto
+        <input id="fPersona" list="elencoPersone" placeholder="Per esempio Andrea" value="${esc(S.persona !== 'Tutti' ? S.persona : '')}">
+      </label>
+      <label class="campo" for="fFile">Archivi di Google Takeout (.zip)
+        <input id="fFile" type="file" accept=".zip,application/zip,.json,application/json" multiple>
+      </label>
+      <button class="btn" id="fVai">Importa dalle foto</button>
+      <p class="nota" id="fStato">${esc(S.msgFoto || 'Le foto senza luogo vengono saltate. Le foto scattate con la posizione spenta di solito non hanno il luogo.')}</p>
     </section>
     <section class="box">
       <h2>Collegamento</h2>
@@ -873,6 +930,163 @@ function disegnaAltro() {
   };
   $('cambiaCfg').onclick = () => chiediConfig();
   $('impVai').onclick = importaCronologia;
+  $('fVai').onclick = importaFoto;
+  collegaViaggi();
+}
+
+/* ================= Viaggi inseriti a mano ================= */
+function elencoViaggi() {
+  const lista = S.viaggi.filter((v) => S.persona === 'Tutti' || v.persona === S.persona).sort((a, b) => String(b.da).localeCompare(String(a.da)));
+  if (!lista.length) return '';
+  const d = (x) => { const [y, m, g] = String(x).split('-').map(Number); return new Date(y, m - 1, g, 12).getTime() / 1000; };
+  return `<div class="viaggi">${lista.map((v) => `<div class="viaggio">
+      <span>${bandiera(v.cc)} <b>${esc(v.citta)}</b><br><small>${esc(periodoVisita(d(v.da), d(v.a)))} · ${esc(v.persona)}</small></span>
+      <button class="btn secondario piccolo" data-elimina="${esc(v.id)}">Elimina</button>
+    </div>`).join('')}</div>`;
+}
+function suggerisciCitta(q) {
+  q = norm(q.trim());
+  if (q.length < 2) return [];
+  const inizia = [], contiene = [];
+  for (const c of S.citta) {
+    const i = c.cerca.indexOf(q);
+    if (i === 0 || c.cerca.indexOf('|' + q) >= 0) inizia.push(c);
+    else if (i > 0) contiene.push(c);
+  }
+  const perPop = (a, b) => b.pop - a.pop;
+  return inizia.sort(perPop).concat(contiene.sort(perPop)).slice(0, 8);
+}
+function collegaViaggi() {
+  const inp = $('vCitta'), box = $('vSugg');
+  inp.oninput = () => {
+    S.cittaScelta = -1;
+    const lista = suggerisciCitta(inp.value);
+    box.innerHTML = lista.map((c) => `<button type="button" data-cid="${c.id}">${bandiera(c.country)} <b>${esc(c.nome)}</b> <small>${esc(nomePaese(c.country))}</small></button>`).join('');
+    box.querySelectorAll('button').forEach((b) => b.onclick = () => {
+      S.cittaScelta = +b.dataset.cid; inp.value = S.citta[S.cittaScelta].nome; box.innerHTML = '';
+    });
+  };
+  $('vDa').onchange = () => { if (!$('vA').value || $('vA').value < $('vDa').value) $('vA').value = $('vDa').value; };
+  $('vAggiungi').onclick = aggiungiViaggio;
+  $('altro').querySelectorAll('[data-elimina]').forEach((b) => b.onclick = async () => {
+    if (b.dataset.conferma !== '1') { b.dataset.conferma = '1'; b.textContent = 'Conferma'; return; }
+    b.disabled = true; b.textContent = 'Elimino…';
+    try { await invia({ azione: 'eliminaViaggio', id: b.dataset.elimina }); S.msgViaggio = 'Viaggio eliminato.'; await avvia(true); }
+    catch (e) { b.disabled = false; b.textContent = 'Elimina'; $('vStato').textContent = 'Non sono riuscito a eliminarlo: ' + (e.message || e); }
+  });
+}
+async function aggiungiViaggio() {
+  const persona = $('vPersona').value.trim(), da = $('vDa').value, a = $('vA').value || $('vDa').value;
+  const msg = $('vStato'), btn = $('vAggiungi');
+  if (!persona) { msg.textContent = 'Scrivi chi ha fatto il viaggio.'; return; }
+  if (S.cittaScelta < 0) { msg.textContent = 'Scegli la città dall\'elenco che compare mentre scrivi.'; return; }
+  if (!da) { msg.textContent = 'Scegli la data di inizio.'; return; }
+  if (a < da) { msg.textContent = 'La data di fine viene prima di quella di inizio.'; return; }
+  const c = S.citta[S.cittaScelta];
+  btn.disabled = true; msg.textContent = 'Salvo…';
+  try {
+    await invia({ azione: 'viaggio', persona, citta: c.nome, cc: c.country, lat: c.lat, lon: c.lon, da, a });
+    S.msgViaggio = `Aggiunto: ${c.nome} per ${persona}.`; S.cittaScelta = -1;
+    await avvia(true);
+  } catch (e) { msg.textContent = 'Non sono riuscito a salvarlo: ' + (e.message || e); btn.disabled = false; }
+}
+
+/* ================= Import dalle foto (Google Takeout) ================= */
+// Legge l'archivio zip a pezzi, senza caricarlo tutto in memoria: anche archivi da 50 GB vanno bene
+async function leggiBytes(file, da, n) { return new DataView(await file.slice(da, da + n).arrayBuffer()); }
+const u64 = (dv, o) => dv.getUint32(o, true) + dv.getUint32(o + 4, true) * 4294967296;
+async function voci_zip(file) {
+  const coda = Math.min(file.size, 65557 + 22);
+  const dv = await leggiBytes(file, file.size - coda, coda);
+  let e = -1;
+  for (let i = dv.byteLength - 22; i >= 0; i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error(file.name + ' non è un archivio .zip valido.');
+  let tot = dv.getUint16(e + 10, true), dim = dv.getUint32(e + 12, true), ini = dv.getUint32(e + 16, true);
+  if (tot === 0xffff || dim === 0xffffffff || ini === 0xffffffff) {
+    const loc = e - 20;
+    if (loc >= 0 && dv.getUint32(loc, true) === 0x07064b50) {
+      const z = await leggiBytes(file, u64(dv, loc + 8), 56);
+      if (z.getUint32(0, true) === 0x06064b50) { tot = u64(z, 32); dim = u64(z, 40); ini = u64(z, 48); }
+    }
+  }
+  const cd = await leggiBytes(file, ini, dim);
+  const td = new TextDecoder(); const voci = []; let p = 0;
+  for (let k = 0; k < tot && p + 46 <= cd.byteLength; k++) {
+    if (cd.getUint32(p, true) !== 0x02014b50) break;
+    const metodo = cd.getUint16(p + 10, true);
+    let comp = cd.getUint32(p + 20, true), dimv = cd.getUint32(p + 24, true), off = cd.getUint32(p + 42, true);
+    const ln = cd.getUint16(p + 28, true), le = cd.getUint16(p + 30, true), lc = cd.getUint16(p + 32, true);
+    const nome = td.decode(new Uint8Array(cd.buffer, cd.byteOffset + p + 46, ln));
+    let x = p + 46 + ln;
+    const fineExtra = x + le;
+    while (x + 4 <= fineExtra) {
+      const id = cd.getUint16(x, true), l = cd.getUint16(x + 2, true); let q = x + 4;
+      if (id === 0x0001) {
+        if (dimv === 0xffffffff) { dimv = u64(cd, q); q += 8; }
+        if (comp === 0xffffffff) { comp = u64(cd, q); q += 8; }
+        if (off === 0xffffffff) { off = u64(cd, q); q += 8; }
+      }
+      x += 4 + l;
+    }
+    voci.push({ nome, metodo, comp, dimv, off });
+    p = fineExtra + lc;
+  }
+  return voci;
+}
+async function testoVoce(file, v) {
+  const h = await leggiBytes(file, v.off, 30);
+  if (h.getUint32(0, true) !== 0x04034b50) return null;
+  const inizio = v.off + 30 + h.getUint16(26, true) + h.getUint16(28, true);
+  const blob = file.slice(inizio, inizio + v.comp);
+  if (v.metodo === 0) return blob.text();
+  if (v.metodo === 8) return new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  return null;
+}
+function puntoDaFoto(j, out) {
+  if (!j || !j.photoTakenTime) return;
+  const t = Number(j.photoTakenTime.timestamp);
+  const g = [j.geoData, j.geoDataExif].find((x) => x && isFinite(x.latitude) && isFinite(x.longitude) && !(x.latitude === 0 && x.longitude === 0));
+  if (!g || !isFinite(t) || t <= 0) return;
+  if (Math.abs(g.latitude) > 90 || Math.abs(g.longitude) > 180) return;
+  out.push([t, g.latitude, g.longitude]);
+}
+async function importaFoto() {
+  const persona = $('fPersona').value.trim();
+  const files = [...$('fFile').files];
+  const msg = $('fStato'), btn = $('fVai');
+  if (!persona) { msg.textContent = 'Scrivi di chi sono le foto.'; return; }
+  if (!files.length) { msg.textContent = 'Scegli gli archivi di Google Takeout.'; return; }
+  btn.disabled = true;
+  try {
+    const righe = []; let lette = 0, conLuogo = 0;
+    for (const f of files) {
+      if (/\.json$/i.test(f.name)) {
+        try { lette++; const n = righe.length; puntoDaFoto(JSON.parse(await f.text()), righe); conLuogo += righe.length - n; } catch (e) {}
+        continue;
+      }
+      msg.textContent = 'Apro ' + f.name + '…'; await pausa();
+      const voci = (await voci_zip(f)).filter((v) => /\.json$/i.test(v.nome) && v.dimv < 2000000);
+      for (let i = 0; i < voci.length; i++) {
+        try {
+          const t = await testoVoce(f, voci[i]);
+          if (t && t.indexOf('photoTakenTime') >= 0) { lette++; const n = righe.length; puntoDaFoto(JSON.parse(t), righe); conLuogo += righe.length - n; }
+        } catch (e) {}
+        if (i % 200 === 0) { msg.textContent = `${f.name}: ${fmtNum.format(i)} di ${fmtNum.format(voci.length)} file letti · ${fmtNum.format(conLuogo)} foto con luogo`; await pausa(); }
+      }
+    }
+    if (!lette) throw new Error('Negli archivi non ho trovato foto di Google Foto. Controlla di aver esportato Google Foto da Takeout.');
+    if (!conLuogo) throw new Error(`Ho letto ${fmtNum.format(lette)} foto, ma nessuna ha il luogo salvato.`);
+    const punti = dirada(righe);
+    const LOTTO = 15000;
+    for (let i = 0; i < punti.length; i += LOTTO) {
+      msg.textContent = `Carico ${fmtNum.format(Math.min(i + LOTTO, punti.length))} di ${fmtNum.format(punti.length)} punti…`;
+      await inviaImport(persona, punti.slice(i, i + LOTTO), i === 0, punti[0][0], 'foto');
+    }
+    S.msgFoto = `Fatto: ${fmtNum.format(conLuogo)} foto con luogo su ${fmtNum.format(lette)} lette, importate per ${persona}.`;
+    await avvia(true);
+  } catch (e) {
+    msg.textContent = 'Import non riuscito: ' + (e && e.message ? e.message : e);
+  } finally { btn.disabled = false; }
 }
 
 /* ================= Import cronologia ================= */
@@ -998,8 +1212,21 @@ function salvaPref() { try { localStorage.setItem('atlante', JSON.stringify({ pe
 function leggiPref() { try { const p = JSON.parse(localStorage.getItem('atlante') || '{}'); if (p.vista) S.vista = p.vista; if (p.persona) S.persona = p.persona; if (p.periodo) S.periodo = p.periodo; S.soloVisitati = !!p.solo; } catch (e) {} }
 
 /* ================= Avvio ================= */
-function leggiTesto(testo) {
+// Un viaggio inserito a mano diventa una serie di punti nella città, ogni 3 ore dalle 9 del primo giorno alle 21 dell'ultimo
+function puntiViaggio(v) {
+  const [y1, m1, d1] = String(v.da).split('-').map(Number), [y2, m2, d2] = String(v.a).split('-').map(Number);
+  const t0 = new Date(y1, m1 - 1, d1, 9).getTime() / 1000;
+  let t1 = new Date(y2, m2 - 1, d2, 21).getTime() / 1000;
+  if (!isFinite(t0) || !isFinite(t1)) return [];
+  if (t1 < t0) t1 = t0 + 12 * 3600;
+  t1 = Math.min(t1, t0 + 366 * 86400);
+  const out = [];
+  for (let t = t0; t <= t1; t += 10800) out.push({ t, lat: +v.lat, lon: +v.lon });
+  return out;
+}
+function leggiTesto(testo, viaggi) {
   const punti = {};
+  for (const v of viaggi || []) { if (!v.persona) continue; (punti[v.persona] = punti[v.persona] || []).push(...puntiViaggio(v)); }
   for (const riga of testo.split('\n')) {
     if (!riga) continue;
     const c = riga.split('\t'); if (c.length < 4) continue;
@@ -1026,8 +1253,9 @@ async function avvia(soloDati) {
     $('config').hidden = true;
     stato('Apro Il Milione…', 'Scarico i vostri spostamenti, i confini e le città del mondo.');
     if (!geoPronta) geoPronta = Promise.all([caricaMondo(), caricaCitta()]);
-    const [testo] = await Promise.all([leggiDati(), geoPronta]);
-    leggiTesto(testo || '');
+    const [testo, viaggi] = await Promise.all([leggiDati(), leggiViaggi(), geoPronta]);
+    S.viaggi = Array.isArray(viaggi) ? viaggi : [];
+    leggiTesto(testo || '', S.viaggi);
     await geocodifica();
     disegnaPersone(); disegnaPeriodi();
     calcola();

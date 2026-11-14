@@ -11,6 +11,9 @@ const CHIAVE = 'cambiami123';
 
 const FOGLIO_PUNTI = 'Punti';
 const PREFISSO_IMPORT = 'Import ';
+const PREFISSO_FOTO = 'Foto ';
+const FOGLIO_VIAGGI = 'Viaggi';
+const INTESTAZIONI_VIAGGI = ['id', 'persona', 'città', 'paese', 'lat', 'lon', 'dal', 'al'];
 const METRI_MINIMI = 150;    // sotto questa distanza un punto nuovo viene ignorato...
 const SECONDI_MINIMI = 1200; // ...a meno che siano passati 20 minuti
 
@@ -18,6 +21,7 @@ function doGet(e) {
   const p = (e && e.parameter) || {};
   if (p.k !== CHIAVE) return testo_('ERRORE: parola segreta sbagliata');
   if (p.azione === 'dati') return testo_(leggiDati_());
+  if (p.azione === 'viaggi') return testo_(JSON.stringify(leggiViaggi_()));
   if (p.lat !== undefined && p.lon !== undefined) return testo_(registraPunto_(p));
   return testo_('Il Milione è collegato e funziona.');
 }
@@ -25,9 +29,11 @@ function doGet(e) {
 function doPost(e) {
   let corpo = null;
   try { corpo = JSON.parse((e && e.postData && e.postData.contents) || ''); } catch (err) { corpo = null; }
-  if (corpo && corpo.azione === 'importa') {
+  if (corpo && corpo.azione) {
     if (corpo.k !== CHIAVE) return testo_('ERRORE: parola segreta sbagliata');
-    return testo_('OK ' + importa_(corpo.persona, corpo.righe, corpo.primo, corpo.da));
+    if (corpo.azione === 'importa') return testo_('OK ' + importa_(corpo.persona, corpo.righe, corpo.primo, corpo.da, corpo.tipo));
+    if (corpo.azione === 'viaggio') return testo_('OK ' + aggiungiViaggio_(corpo));
+    if (corpo.azione === 'eliminaViaggio') return testo_('OK ' + eliminaViaggio_(corpo.id));
   }
   return doGet(e); // GPSLogger impostato su POST
 }
@@ -91,8 +97,8 @@ function leggiDati_() {
         if (v[i][0] === '' || v[i][2] === '') continue;
         righe.push(v[i][1] + '\t' + v[i][0] + '\t' + v[i][2] + '\t' + v[i][3]);
       }
-    } else if (nome.indexOf(PREFISSO_IMPORT) === 0) {
-      const persona = nome.slice(PREFISSO_IMPORT.length);
+    } else if (nome.indexOf(PREFISSO_IMPORT) === 0 || nome.indexOf(PREFISSO_FOTO) === 0) {
+      const persona = nome.slice(nome.indexOf(PREFISSO_IMPORT) === 0 ? PREFISSO_IMPORT.length : PREFISSO_FOTO.length);
       const v = sh.getRange(2, 1, n - 1, 3).getValues();
       for (let i = 0; i < v.length; i++) {
         if (v[i][0] === '' || v[i][1] === '') continue;
@@ -109,12 +115,12 @@ function leggiDati_() {
  * e cancella gli altri, che vengono sostituiti: così reimportare non crea doppioni
  * e non si perde lo storico vecchio se Google nel frattempo l'ha cancellato.
  */
-function importa_(persona, righe, primo, da) {
+function importa_(persona, righe, primo, da, tipo) {
   persona = pulisciNome_(persona);
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    const sh = foglio_(PREFISSO_IMPORT + persona, ['ora (unix)', 'lat', 'lon']);
+    const sh = foglio_((tipo === 'foto' ? PREFISSO_FOTO : PREFISSO_IMPORT) + persona, ['ora (unix)', 'lat', 'lon']);
     if (primo && sh.getLastRow() > 1) {
       const vecchi = sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues();
       const limite = isFinite(da) ? Number(da) : Infinity;
@@ -133,6 +139,44 @@ function importa_(persona, righe, primo, da) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/* ---------- Viaggi inseriti a mano ---------- */
+
+function leggiViaggi_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(FOGLIO_VIAGGI);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 8).getValues()
+    .filter(function (r) { return r[0] !== ''; })
+    .map(function (r) {
+      return { id: String(r[0]), persona: String(r[1]), citta: String(r[2]), cc: String(r[3]), lat: Number(r[4]), lon: Number(r[5]), da: dataTesto_(r[6]), a: dataTesto_(r[7]) };
+    });
+}
+
+function aggiungiViaggio_(v) {
+  const lat = Number(v.lat), lon = Number(v.lon);
+  const reData = /^\d{4}-\d{2}-\d{2}$/;
+  if (!isFinite(lat) || !isFinite(lon) || !reData.test(v.da) || !reData.test(v.a)) throw new Error('Viaggio non valido');
+  const id = Utilities.getUuid().slice(0, 8);
+  const sh = foglio_(FOGLIO_VIAGGI, INTESTAZIONI_VIAGGI);
+  // le date restano testo (con l'apostrofo) così il Foglio non le converte
+  sh.appendRow([id, pulisciNome_(v.persona), String(v.citta || '').slice(0, 80), String(v.cc || '').slice(0, 2), lat, lon, "'" + v.da, "'" + v.a]);
+  return id;
+}
+
+function eliminaViaggio_(id) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(FOGLIO_VIAGGI);
+  if (!sh || sh.getLastRow() < 2) return 0;
+  const ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
+  for (let i = ids.length - 1; i >= 0; i--) {
+    if (String(ids[i][0]) === String(id)) { sh.deleteRow(i + 2); return 1; }
+  }
+  return 0;
+}
+
+function dataTesto_(x) {
+  if (x instanceof Date) return Utilities.formatDate(x, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  return String(x);
 }
 
 /* ---------- Utilità ---------- */
