@@ -257,6 +257,14 @@ main { flex: 1; min-height: 0; position: relative; }
     <button class="btn" type="submit">Collega</button>
     <p class="nota" id="cfgErr"></p>
   </form>
+  <form id="chi" class="config" hidden>
+    <div class="chips" id="chiNomi"></div>
+    <label class="campo" for="chiNome">Il tuo nome
+      <input id="chiNome" type="text" autocomplete="off" placeholder="Per esempio Andrea" required>
+    </label>
+    <button class="btn" type="submit">Sono io</button>
+    <p class="nota" id="chiErr"></p>
+  </form>
 </div>
 
 <div class="scheda" id="scheda" hidden>
@@ -280,7 +288,7 @@ const ONU_SET = new Set(ONU);
 const CONTINENTI = { EU: 'Europa', AS: 'Asia', AF: 'Africa', NA: 'Nord e Centro America', SA: 'Sud America', OC: 'Oceania', AN: 'Antartide' };
 const ORDINE_CONT = ['EU', 'AS', 'AF', 'NA', 'SA', 'OC', 'AN'];
 
-const NOMI_IT = {"Rome|IT": "Roma", "Milan|IT": "Milano", "Naples|IT": "Napoli", "Turin|IT": "Torino", "Florence|IT": "Firenze", "Venice|IT": "Venezia", "Genoa|IT": "Genova", "Padua|IT": "Padova", "Mantua|IT": "Mantova", "Syracuse|IT": "Siracusa", "Leghorn|IT": "Livorno", "London|GB": "Londra", "Edinburgh|GB": "Edimburgo", "Paris|FR": "Parigi", "Marseille|FR": "Marsiglia", "Nice|FR": "Nizza", "Lyon|FR": "Lione", "Strasbourg|FR": "Strasburgo", "Toulouse|FR": "Tolosa", "Avignon|FR": "Avignone", "Lille|FR": "Lilla", "Munich|DE": "Monaco di Baviera", "Cologne|DE": "Colonia", "Berlin|DE": "Berlino", "Hamburg|DE": "Amburgo", "Frankfurt am Main|DE": "Francoforte", "Dresden|DE": "Dresda", "Nuremberg|DE": "Norimberga", "Stuttgart|DE": "Stoccarda", "Aachen|DE": "Aquisgrana", "Mainz|DE": "Magonza", "Trier|DE": "Treviri", "Leipzig|DE": "Lipsia", "Seville|ES": "Siviglia", "Barcelona|ES": "Barcellona", "Zaragoza|ES": "Saragozza", "Córdoba|ES": "Cordova", "Lisbon|PT": "Lisbona", "Brussels|BE": "Bruxelles", "Antwerp|BE": "Anversa", "Ghent|BE": "Gand", "The Hague|NL": "L'Aia", "Prague|CZ": "Praga", "Warsaw|PL": "Varsavia", "Kraków|PL": "Cracovia", "Krakow|PL": "Cracovia", "Moscow|RU": "Mosca", "Saint Petersburg|RU": "San Pietroburgo", "Athens|GR": "Atene", "Thessaloniki|GR": "Salonicco", "Geneva|CH": "Ginevra", "Zurich|CH": "Zurigo", "Bern|CH": "Berna", "Basel|CH": "Basilea", "Lausanne|CH": "Losanna", "Lucerne|CH": "Lucerna", "Salzburg|AT": "Salisburgo", "Copenhagen|DK": "Copenaghen", "Stockholm|SE": "Stoccolma", "Gothenburg|SE": "Göteborg", "Dublin|IE": "Dublino", "Bucharest|RO": "Bucarest", "Belgrade|RS": "Belgrado", "Split|HR": "Spalato", "Zadar|HR": "Zara", "Rijeka|HR": "Fiume", "Ljubljana|SI": "Lubiana", "Koper|SI": "Capodistria", "Cairo|EG": "Il Cairo", "Alexandria|EG": "Alessandria", "Beijing|CN": "Pechino", "New York City|US": "New York", "Philadelphia|US": "Filadelfia", "Mexico City|MX": "Città del Messico", "Jerusalem|IL": "Gerusalemme", "Tunis|TN": "Tunisi", "Algiers|DZ": "Algeri", "Valletta|MT": "La Valletta", "Kyiv|UA": "Kiev", "Marrakesh|MA": "Marrakech", "Fes|MA": "Fès", "Tangier|MA": "Tangeri", "New Delhi|IN": "Nuova Delhi"};
+const NOMI_IT = {"Rome|IT": "Roma", "Milan|IT": "Milano", "Naples|IT": "Napoli", "Turin|IT": "Torino", "Florence|IT": "Firenze", "Venice|IT": "Venezia", "Genoa|IT": "Genova", "Padua|IT": "Padova", "Mantua|IT": "Mantova", "Syracuse|IT": "Siracusa", "Leghorn|IT": "Livorno", "London|GB": "Londra", "Edinburgh|GB": "Edimburgo", "Paris|FR": "Parigi", "Marseille|FR": "Marsiglia", "Nice|FR": "Nizza", "Lyon|FR": "Lione", "Strasbourg|FR": "Strasburgo", "Toulouse|FR": "Tolosa", "Avignon|FR": "Avignone", "Lille|FR": "Lilla", "Munich|DE": "Monaco di Baviera", "Cologne|DE": "Colonia", "Berlin|DE": "Berlino", "Hamburg|DE": "Amburgo", "Frankfurt am Main|DE": "Francoforte", "Dresden|DE": "Dresda", "Nuremberg|DE": "Norimberga", "Stuttgart|DE": "Stoccarda", "Aachen|DE": "Aquisgrana", "Mainz|DE": "Magonza", "Trier|DE": "Treviri", "Leipzig|DE": "Lipsia", "Sevilla|ES": "Siviglia", "Barcelona|ES": "Barcellona", "Zaragoza|ES": "Saragozza", "Córdoba|ES": "Cordova", "Lisbon|PT": "Lisbona", "Brussels|BE": "Bruxelles", "Antwerp|BE": "Anversa", "Ghent|BE": "Gand", "The Hague|NL": "L'Aia", "Prague|CZ": "Praga", "Warsaw|PL": "Varsavia", "Kraków|PL": "Cracovia", "Krakow|PL": "Cracovia", "Moscow|RU": "Mosca", "Saint Petersburg|RU": "San Pietroburgo", "Athens|GR": "Atene", "Thessaloniki|GR": "Salonicco", "Geneva|CH": "Ginevra", "Zurich|CH": "Zurigo", "Bern|CH": "Berna", "Basel|CH": "Basilea", "Lausanne|CH": "Losanna", "Lucerne|CH": "Lucerna", "Salzburg|AT": "Salisburgo", "Copenhagen|DK": "Copenaghen", "Stockholm|SE": "Stoccolma", "Gothenburg|SE": "Göteborg", "Dublin|IE": "Dublino", "Bucharest|RO": "Bucarest", "Belgrade|RS": "Belgrado", "Split|HR": "Spalato", "Zadar|HR": "Zara", "Rijeka|HR": "Fiume", "Ljubljana|SI": "Lubiana", "Koper|SI": "Capodistria", "Cairo|EG": "Il Cairo", "Alexandria|EG": "Alessandria", "Beijing|CN": "Pechino", "New York City|US": "New York", "Philadelphia|US": "Filadelfia", "Mexico City|MX": "Città del Messico", "Jerusalem|IL": "Gerusalemme", "Tunis|TN": "Tunisi", "Algiers|DZ": "Algeri", "Valletta|MT": "La Valletta", "Kyiv|UA": "Kiev", "Marrakesh|MA": "Marrakech", "Fes|MA": "Fès", "Tangier|MA": "Tangeri", "New Delhi|IN": "Nuova Delhi"};
 const norm = (x) => String(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const fmtNum = new Intl.NumberFormat('it-IT');
 const fmtData = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -394,6 +402,30 @@ $('config').onsubmit = (e) => {
   S.idScript = id; S.chiave = k; salvaConfig();
   $('config').hidden = true;
   avvia(false);
+};
+/* Chi usa questo telefono: lo chiedo una volta e poi ogni dato viene salvato a suo nome */
+const IO_KEY = 'milione-io';
+function leggiIo() { try { S.io = localStorage.getItem(IO_KEY) || ''; } catch (e) { S.io = ''; } }
+function chiediIo() {
+  $('caricamento').hidden = false; $('giro').hidden = true;
+  stato('Chi sei?', 'Scegli il tuo nome. Lo chiedo solo la prima volta: da qui in poi tutto quello che aggiungi da questo telefono viene salvato a tuo nome.');
+  $('chiNomi').innerHTML = S.persone.map((p) => `<button type="button" class="chip" data-p="${esc(p)}" aria-pressed="${p === S.io}"><span class="dot" style="background:${S.colore[p]}"></span>${esc(p)}</button>`).join('');
+  $('chiNomi').querySelectorAll('.chip').forEach((b) => b.onclick = () => { $('chiNome').value = b.dataset.p; $('chi').requestSubmit(); });
+  $('chiNome').value = S.io || '';
+  $('chiErr').textContent = '';
+  $('chi').hidden = false;
+}
+$('chi').onsubmit = (e) => {
+  e.preventDefault();
+  const nome = $('chiNome').value.trim().replace(/\s+/g, ' ');
+  if (!nome) { $('chiErr').textContent = 'Scrivi il tuo nome.'; return; }
+  const esistente = S.persone.find((p) => p.toLowerCase() === nome.toLowerCase());
+  const primaVolta = !S.io;
+  S.io = esistente || nome.charAt(0).toUpperCase() + nome.slice(1);
+  try { localStorage.setItem(IO_KEY, S.io); } catch (err) {}
+  if (primaVolta && S.persone.includes(S.io)) { S.persona = S.io; salvaPref(); }
+  $('chi').hidden = true; $('caricamento').hidden = true;
+  disegnaPersone(); calcola(); mostra(S.vista);
 };
 function stato(titolo, testo) { $('caricTitolo').textContent = titolo; $('caricTesto').textContent = testo || ''; }
 
@@ -871,9 +903,7 @@ function disegnaAltro() {
     <section class="box">
       <h2>Aggiungi un viaggio</h2>
       <p>Per i viaggi che il telefono non ha registrato. Conta come gli altri per bandiere, regioni, città e sfida.</p>
-      <label class="campo" for="vPersona">Chi c'era
-        <input id="vPersona" list="elencoPersone" placeholder="Per esempio Andrea" value="${esc(S.persona !== 'Tutti' ? S.persona : '')}">
-      </label>
+<p class="nota">Lo salvo a nome di <b>${esc(S.io)}</b>.</p>
       <div class="campo"><label for="vCitta">Città</label>
         <input id="vCitta" type="search" autocomplete="off" placeholder="Scrivi il nome, per esempio Siviglia" value="${S.cittaScelta >= 0 ? esc(S.citta[S.cittaScelta].nome) : ''}">
         <div class="suggerimenti" id="vSugg"></div>
@@ -889,10 +919,7 @@ function disegnaAltro() {
     <section class="box">
       <h2>Importa la cronologia di Google Maps</h2>
       <p>Sul telefono: Impostazioni → Posizione → Servizi di localizzazione → Cronologia → Esporta i dati della cronologia. Poi scegli qui il file che hai salvato. Funzionano anche i vecchi file di Google Takeout (Records.json o i file mensili).</p>
-      <label class="campo" for="impPersona">Di chi è la cronologia
-        <input id="impPersona" list="elencoPersone" placeholder="Per esempio Andrea" value="${esc(S.persona !== 'Tutti' ? S.persona : '')}">
-      </label>
-      <datalist id="elencoPersone">${S.persone.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>
+<p class="nota">Importo la cronologia di <b>${esc(S.io)}</b>.</p>
       <label class="campo" for="impFile">File della cronologia (.json)
         <input id="impFile" type="file" accept=".json,application/json" multiple>
       </label>
@@ -902,9 +929,7 @@ function disegnaAltro() {
     <section class="box">
       <h2>Importa dalle foto</h2>
       <p>Ricostruisce i viaggi dal luogo salvato nelle foto. Da takeout.google.com scarica l'esportazione di Google Foto sul computer, poi scegli qui gli archivi .zip, anche più di uno. Leggo solo data e luogo di ogni foto: le foto restano sul tuo computer.</p>
-      <label class="campo" for="fPersona">Di chi sono le foto
-        <input id="fPersona" list="elencoPersone" placeholder="Per esempio Andrea" value="${esc(S.persona !== 'Tutti' ? S.persona : '')}">
-      </label>
+<p class="nota">Importo le foto di <b>${esc(S.io)}</b>.</p>
       <label class="campo" for="fFile">Archivi di Google Takeout (.zip)
         <input id="fFile" type="file" accept=".zip,application/zip,.json,application/json" multiple>
       </label>
@@ -917,6 +942,8 @@ function disegnaAltro() {
       <div class="copia"><input id="linkFratelli" readonly value="${esc(linkFratelli())}" aria-label="Link per i fratelli"><button class="btn secondario" id="copiaLink">Copia</button></div>
       <p class="nota">Per installarla: in Chrome, menu ⋮ → Installa app (o Aggiungi a schermata Home).</p>
       <button class="btn secondario" id="cambiaCfg">Cambia collegamento</button>
+      <p class="nota">Su questo telefono sei <b>${esc(S.io)}</b>.</p>
+      <button class="btn secondario" id="cambiaIo">Non sono ${esc(S.io)}</button>
     </section>
     <section class="box">
       <h2>Come conto</h2>
@@ -929,6 +956,7 @@ function disegnaAltro() {
     try { navigator.clipboard.writeText(inp.value).then(fatto, () => { inp.select(); }); } catch (e) { inp.select(); }
   };
   $('cambiaCfg').onclick = () => chiediConfig();
+  $('cambiaIo').onclick = () => chiediIo();
   $('impVai').onclick = importaCronologia;
   $('fVai').onclick = importaFoto;
   collegaViaggi();
@@ -936,11 +964,11 @@ function disegnaAltro() {
 
 /* ================= Viaggi inseriti a mano ================= */
 function elencoViaggi() {
-  const lista = S.viaggi.filter((v) => S.persona === 'Tutti' || v.persona === S.persona).sort((a, b) => String(b.da).localeCompare(String(a.da)));
+  const lista = S.viaggi.filter((v) => v.persona === S.io).sort((a, b) => String(b.da).localeCompare(String(a.da)));
   if (!lista.length) return '';
   const d = (x) => { const [y, m, g] = String(x).split('-').map(Number); return new Date(y, m - 1, g, 12).getTime() / 1000; };
   return `<div class="viaggi">${lista.map((v) => `<div class="viaggio">
-      <span>${bandiera(v.cc)} <b>${esc(v.citta)}</b><br><small>${esc(periodoVisita(d(v.da), d(v.a)))} · ${esc(v.persona)}</small></span>
+      <span>${bandiera(v.cc)} <b>${esc(v.citta)}</b><br><small>${esc(periodoVisita(d(v.da), d(v.a)))}</small></span>
       <button class="btn secondario piccolo" data-elimina="${esc(v.id)}">Elimina</button>
     </div>`).join('')}</div>`;
 }
@@ -976,7 +1004,7 @@ function collegaViaggi() {
   });
 }
 async function aggiungiViaggio() {
-  const persona = $('vPersona').value.trim(), da = $('vDa').value, a = $('vA').value || $('vDa').value;
+  const persona = S.io, da = $('vDa').value, a = $('vA').value || $('vDa').value;
   const msg = $('vStato'), btn = $('vAggiungi');
   if (!persona) { msg.textContent = 'Scrivi chi ha fatto il viaggio.'; return; }
   if (S.cittaScelta < 0) { msg.textContent = 'Scegli la città dall\'elenco che compare mentre scrivi.'; return; }
@@ -1051,7 +1079,7 @@ function puntoDaFoto(j, out) {
   out.push([t, g.latitude, g.longitude]);
 }
 async function importaFoto() {
-  const persona = $('fPersona').value.trim();
+  const persona = S.io;
   const files = [...$('fFile').files];
   const msg = $('fStato'), btn = $('fVai');
   if (!persona) { msg.textContent = 'Scrivi di chi sono le foto.'; return; }
@@ -1164,7 +1192,7 @@ function dirada(righe) {
   return out;
 }
 async function importaCronologia() {
-  const persona = $('impPersona').value.trim();
+  const persona = S.io;
   const files = [...$('impFile').files];
   const msg = $('impStato'), btn = $('impVai');
   if (!persona) { msg.textContent = 'Scrivi di chi è la cronologia.'; return; }
@@ -1259,6 +1287,7 @@ async function avvia(soloDati) {
     await geocodifica();
     disegnaPersone(); disegnaPeriodi();
     calcola();
+    if (!S.io) { chiediIo(); return; }
     ov.hidden = true;
     if (soloDati) disegnaVista(); else mostra(S.vista);
   } catch (e) {
@@ -1275,6 +1304,7 @@ $('periodo').onchange = (e) => { S.periodo = e.target.value; salvaPref(); disegn
 $('scheda').onclick = (e) => { if (e.target.id === 'scheda') chiudiScheda(); };
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('scheda').hidden) chiudiScheda(); });
 leggiPref();
+leggiIo();
 leggiConfig();
 avvia(false);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
