@@ -1,118 +1,100 @@
 /**
  * IL MILIONE — codice del Foglio Google
  *
- * Questo script riceve le posizioni da GPSLogger, le salva nel Foglio
- * e le passa all'app Il Milione.
+ * Questo script salva le visite (città e giorno) e i viaggi inseriti a mano,
+ * e li passa all'app Il Milione. Le posizioni esatte non arrivano mai qui:
+ * l'app le trasforma in città sul telefono, durante l'import.
  *
  * L'unica cosa da cambiare è la parola segreta qui sotto.
  * Sceglila tu (solo lettere e numeri, senza spazi).
  */
 const CHIAVE = 'cambiami123';
 
-const FOGLIO_PUNTI = 'Punti';
-const PREFISSO_IMPORT = 'Import ';
-const PREFISSO_FOTO = 'Foto ';
+const PREFISSO_VISITE = 'Visite ';
+const PREFISSO_VISITE_FOTO = 'Visite foto ';
+const INTESTAZIONI_VISITE = ['giorno', 'città', 'paese', 'regione', 'lat città', 'lon città', 'ore'];
 const FOGLIO_VIAGGI = 'Viaggi';
 const INTESTAZIONI_VIAGGI = ['id', 'persona', 'città', 'paese', 'lat', 'lon', 'dal', 'al'];
-const METRI_MINIMI = 150;    // sotto questa distanza un punto nuovo viene ignorato...
-const SECONDI_MINIMI = 1200; // ...a meno che siano passati 20 minuti
+
+// Fogli della versione precedente, con le posizioni esatte: servono solo per convertirli
+const VECCHIO_PUNTI = 'Punti';
+const VECCHIO_IMPORT = 'Import ';
+const VECCHIO_FOTO = 'Foto ';
 
 function doGet(e) {
   const p = (e && e.parameter) || {};
   if (p.k !== CHIAVE) return testo_('ERRORE: parola segreta sbagliata');
-  if (p.azione === 'dati') return testo_(leggiDati_());
+  if (p.azione === 'visite') return testo_(JSON.stringify(leggiVisite_()));
   if (p.azione === 'viaggi') return testo_(JSON.stringify(leggiViaggi_()));
-  if (p.lat !== undefined && p.lon !== undefined) return testo_(registraPunto_(p));
+  if (p.azione === 'vecchi') return testo_(leggiVecchi_());
   return testo_('Il Milione è collegato e funziona.');
 }
 
 function doPost(e) {
   let corpo = null;
   try { corpo = JSON.parse((e && e.postData && e.postData.contents) || ''); } catch (err) { corpo = null; }
-  if (corpo && corpo.azione) {
-    if (corpo.k !== CHIAVE) return testo_('ERRORE: parola segreta sbagliata');
-    if (corpo.azione === 'importa') return testo_('OK ' + importa_(corpo.persona, corpo.righe, corpo.primo, corpo.da, corpo.tipo));
-    if (corpo.azione === 'viaggio') return testo_('OK ' + aggiungiViaggio_(corpo));
-    if (corpo.azione === 'eliminaViaggio') return testo_('OK ' + eliminaViaggio_(corpo.id));
-  }
-  return doGet(e); // GPSLogger impostato su POST
+  if (!corpo || !corpo.azione) return testo_('ERRORE: richiesta non valida');
+  if (corpo.k !== CHIAVE) return testo_('ERRORE: parola segreta sbagliata');
+  if (corpo.azione === 'importa') return testo_('OK ' + importa_(corpo.persona, corpo.righe, corpo.primo, corpo.da, corpo.tipo));
+  if (corpo.azione === 'viaggio') return testo_('OK ' + aggiungiViaggio_(corpo));
+  if (corpo.azione === 'eliminaViaggio') return testo_('OK ' + eliminaViaggio_(corpo.id));
+  if (corpo.azione === 'converti') return testo_('OK ' + converti_(corpo.visite));
+  return testo_('ERRORE: azione sconosciuta');
 }
 
 function testo_(s) {
   return ContentService.createTextOutput(s).setMimeType(ContentService.MimeType.TEXT);
 }
 
-/* ---------- Ricezione dei punti da GPSLogger ---------- */
+/* ---------- Visite (città e giorno) ---------- */
 
-function registraPunto_(p) {
-  const persona = pulisciNome_(p.u);
-  const lat = parseFloat(p.lat);
-  const lon = parseFloat(p.lon);
-  if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || (lat === 0 && lon === 0)) {
-    return 'ERRORE: coordinate non valide';
-  }
-  const acc = parseFloat(p.acc);
-  if (isFinite(acc) && acc > 1000) return 'OK (scartato: poco preciso)';
-
-  // L'ora può arrivare come numero (secondi o millisecondi) o come data (%TIME di GPSLogger)
-  const grezzo = String(p.t || '').trim();
-  let t = /^\d+(\.\d+)?$/.test(grezzo) ? Number(grezzo) : Date.parse(grezzo) / 1000;
-  if (!isFinite(t) || t <= 0) t = Date.now() / 1000;
-  if (t > 1e11) t = t / 1000; // arrivato in millisecondi
-  t = Math.floor(t);
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    const props = PropertiesService.getScriptProperties();
-    const chiaveUltimo = 'ultimo_' + persona;
-    const ultimo = JSON.parse(props.getProperty(chiaveUltimo) || 'null');
-    if (ultimo && t >= ultimo.t) {
-      const metri = distanzaMetri_(ultimo.lat, ultimo.lon, lat, lon);
-      if (metri < METRI_MINIMI && t - ultimo.t < SECONDI_MINIMI) return 'OK (fermo)';
-    }
-    foglio_(FOGLIO_PUNTI, ['ora (unix)', 'persona', 'lat', 'lon', 'precisione m'])
-      .appendRow([t, persona, arrotonda_(lat), arrotonda_(lon), isFinite(acc) ? Math.round(acc) : '']);
-    if (!ultimo || t >= ultimo.t) {
-      props.setProperty(chiaveUltimo, JSON.stringify({ t: t, lat: lat, lon: lon }));
-    }
-  } finally {
-    lock.releaseLock();
-  }
-  return 'OK';
+function nomeFoglioVisite_(persona, tipo) {
+  return (tipo === 'foto' ? PREFISSO_VISITE_FOTO : PREFISSO_VISITE) + persona;
 }
 
-/* ---------- Dati per l'app ---------- */
+/** Controlla una riga [giorno, città, paese, regione, lat, lon, ore] e la prepara per il Foglio. */
+function rigaValida_(r) {
+  if (!r || r.length !== 7) return null;
+  const giorno = String(r[0]);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(giorno) || !/^[A-Z]{2}$/.test(String(r[2]))) return null;
+  const num = function (x) { return x === '' || x === null || x === undefined ? '' : (isFinite(x) ? Math.round(Number(x) * 1e5) / 1e5 : null); };
+  const lat = num(r[4]), lon = num(r[5]), ore = Number(r[6]);
+  if (lat === null || lon === null || !isFinite(ore)) return null;
+  // le date restano testo (con l'apostrofo) così il Foglio non le converte
+  return ["'" + giorno, String(r[1] || '').slice(0, 80), String(r[2]), String(r[3] || '').slice(0, 12), lat, lon, Math.round(ore * 10) / 10];
+}
 
-/** Tutti i punti come testo: persona \t ora \t lat \t lon, una riga per punto. */
-function leggiDati_() {
-  const righe = [];
+function leggiVisite_() {
+  const visite = {};
+  const vecchi = {};
   SpreadsheetApp.getActive().getSheets().forEach(function (sh) {
     const nome = sh.getName();
     const n = sh.getLastRow();
+    let persona = null, fonte = null;
+    if (nome.indexOf(PREFISSO_VISITE_FOTO) === 0) { persona = nome.slice(PREFISSO_VISITE_FOTO.length); fonte = 'foto'; }
+    else if (nome.indexOf(PREFISSO_VISITE) === 0) { persona = nome.slice(PREFISSO_VISITE.length); fonte = 'cronologia'; }
+    else if (n > 1 && (nome.indexOf(VECCHIO_IMPORT) === 0 || nome.indexOf(VECCHIO_FOTO) === 0)) {
+      vecchi[nome.slice(nome.indexOf(VECCHIO_IMPORT) === 0 ? VECCHIO_IMPORT.length : VECCHIO_FOTO.length)] = true;
+      return;
+    } else if (n > 1 && nome === VECCHIO_PUNTI) {
+      sh.getRange(2, 2, n - 1, 1).getValues().forEach(function (r) { if (r[0] !== '') vecchi[String(r[0])] = true; });
+      return;
+    } else return;
     if (n < 2) return;
-    if (nome === FOGLIO_PUNTI) {
-      const v = sh.getRange(2, 1, n - 1, 4).getValues();
-      for (let i = 0; i < v.length; i++) {
-        if (v[i][0] === '' || v[i][2] === '') continue;
-        righe.push(v[i][1] + '\t' + v[i][0] + '\t' + v[i][2] + '\t' + v[i][3]);
-      }
-    } else if (nome.indexOf(PREFISSO_IMPORT) === 0 || nome.indexOf(PREFISSO_FOTO) === 0) {
-      const persona = nome.slice(nome.indexOf(PREFISSO_IMPORT) === 0 ? PREFISSO_IMPORT.length : PREFISSO_FOTO.length);
-      const v = sh.getRange(2, 1, n - 1, 3).getValues();
-      for (let i = 0; i < v.length; i++) {
-        if (v[i][0] === '' || v[i][1] === '') continue;
-        righe.push(persona + '\t' + v[i][0] + '\t' + v[i][1] + '\t' + v[i][2]);
-      }
+    const v = sh.getRange(2, 1, n - 1, 7).getValues();
+    const lista = visite[persona] = visite[persona] || [];
+    for (let i = 0; i < v.length; i++) {
+      if (v[i][0] === '') continue;
+      lista.push([dataTesto_(v[i][0]), String(v[i][1]), String(v[i][2]), String(v[i][3]), v[i][4], v[i][5], Number(v[i][6]) || 0, fonte]);
     }
   });
-  return righe.join('\n');
+  return { visite: visite, vecchi: Object.keys(vecchi) };
 }
 
 /**
- * Salva un pezzo della cronologia di Google.
- * Al primo pezzo tiene i punti già importati più vecchi della nuova cronologia (data "da")
- * e cancella gli altri, che vengono sostituiti: così reimportare non crea doppioni
+ * Salva le visite di un import.
+ * Al primo pezzo tiene le visite già salvate dei giorni prima della nuova cronologia (giorno "da")
+ * e cancella le altre, che vengono sostituite: così reimportare non crea doppioni
  * e non si perde lo storico vecchio se Google nel frattempo l'ha cancellato.
  */
 function importa_(persona, righe, primo, da, tipo) {
@@ -120,22 +102,84 @@ function importa_(persona, righe, primo, da, tipo) {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    const sh = foglio_((tipo === 'foto' ? PREFISSO_FOTO : PREFISSO_IMPORT) + persona, ['ora (unix)', 'lat', 'lon']);
+    const sh = foglio_(nomeFoglioVisite_(persona, tipo), INTESTAZIONI_VISITE);
     if (primo && sh.getLastRow() > 1) {
-      const vecchi = sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues();
-      const limite = isFinite(da) ? Number(da) : Infinity;
-      const tenuti = vecchi.filter(function (r) { return r[0] !== '' && Number(r[0]) < limite; });
-      sh.getRange(2, 1, vecchi.length, 3).clearContent();
-      if (tenuti.length) sh.getRange(2, 1, tenuti.length, 3).setValues(tenuti);
+      const vecchie = sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues();
+      const limite = /^\d{4}-\d{2}-\d{2}$/.test(String(da)) ? String(da) : '9999';
+      const tenute = vecchie
+        .filter(function (r) { return r[0] !== '' && dataTesto_(r[0]) < limite; })
+        .map(function (r) { r[0] = "'" + dataTesto_(r[0]); return r; });
+      sh.getRange(2, 1, vecchie.length, 7).clearContent();
+      if (tenute.length) sh.getRange(2, 1, tenute.length, 7).setValues(tenute);
     }
-    const valide = (righe || []).filter(function (r) {
-      return r && r.length === 3 && isFinite(r[0]) && isFinite(r[1]) && isFinite(r[2]);
-    });
-    if (valide.length) {
-      const inizio = sh.getLastRow() + 1;
-      sh.getRange(inizio, 1, valide.length, 3).setValues(valide);
-    }
+    const valide = (righe || []).map(rigaValida_).filter(Boolean);
+    if (valide.length) sh.getRange(sh.getLastRow() + 1, 1, valide.length, 7).setValues(valide);
     return valide.length;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ---------- Conversione dalla versione precedente ---------- */
+
+/** I punti esatti della versione precedente: persona \t fonte \t ora \t lat \t lon. */
+function leggiVecchi_() {
+  const righe = [];
+  SpreadsheetApp.getActive().getSheets().forEach(function (sh) {
+    const nome = sh.getName();
+    const n = sh.getLastRow();
+    if (n < 2) return;
+    if (nome === VECCHIO_PUNTI) {
+      const v = sh.getRange(2, 1, n - 1, 4).getValues();
+      for (let i = 0; i < v.length; i++) {
+        if (v[i][0] === '' || v[i][2] === '') continue;
+        righe.push(v[i][1] + '\tcronologia\t' + v[i][0] + '\t' + v[i][2] + '\t' + v[i][3]);
+      }
+    } else if (nome.indexOf(VECCHIO_IMPORT) === 0 || nome.indexOf(VECCHIO_FOTO) === 0) {
+      const foto = nome.indexOf(VECCHIO_FOTO) === 0;
+      const persona = nome.slice(foto ? VECCHIO_FOTO.length : VECCHIO_IMPORT.length);
+      const v = sh.getRange(2, 1, n - 1, 3).getValues();
+      for (let i = 0; i < v.length; i++) {
+        if (v[i][0] === '' || v[i][1] === '') continue;
+        righe.push(persona + '\t' + (foto ? 'foto' : 'cronologia') + '\t' + v[i][0] + '\t' + v[i][1] + '\t' + v[i][2]);
+      }
+    }
+  });
+  return righe.join('\n');
+}
+
+/**
+ * Salva le visite ricavate dai punti vecchi (solo per i giorni che non ci sono già)
+ * e poi cancella i fogli con le posizioni esatte.
+ */
+function converti_(visite) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  let tot = 0;
+  try {
+    const ss = SpreadsheetApp.getActive();
+    Object.keys(visite || {}).forEach(function (p) {
+      const persona = pulisciNome_(p);
+      ['cronologia', 'foto'].forEach(function (tipo) {
+        const righe = ((visite[p] || {})[tipo] || []).map(rigaValida_).filter(Boolean);
+        if (!righe.length) return;
+        const sh = foglio_(nomeFoglioVisite_(persona, tipo), INTESTAZIONI_VISITE);
+        const giorni = {};
+        if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().forEach(function (r) { giorni[dataTesto_(r[0])] = true; });
+        const nuove = righe.filter(function (r) { return !giorni[r[0].slice(1)]; });
+        if (nuove.length) sh.getRange(sh.getLastRow() + 1, 1, nuove.length, 7).setValues(nuove);
+        tot += nuove.length;
+      });
+    });
+    ss.getSheets().forEach(function (sh) {
+      const nome = sh.getName();
+      if (nome === VECCHIO_PUNTI || nome.indexOf(VECCHIO_IMPORT) === 0 || nome.indexOf(VECCHIO_FOTO) === 0) {
+        if (ss.getSheets().length > 1) ss.deleteSheet(sh); else sh.clear();
+      }
+    });
+    const props = PropertiesService.getScriptProperties();
+    props.getKeys().forEach(function (k) { if (k.indexOf('ultimo_') === 0) props.deleteProperty(k); });
+    return tot;
   } finally {
     lock.releaseLock();
   }
@@ -195,15 +239,4 @@ function foglio_(nome, intestazioni) {
     sh.setFrozenRows(1);
   }
   return sh;
-}
-
-function arrotonda_(x) {
-  return Math.round(x * 1e5) / 1e5;
-}
-
-function distanzaMetri_(lat1, lon1, lat2, lon2) {
-  const r = Math.PI / 180;
-  const a = Math.sin((lat2 - lat1) * r / 2) ** 2 +
-    Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin((lon2 - lon1) * r / 2) ** 2;
-  return 2 * 6371000 * Math.asin(Math.sqrt(a));
 }

@@ -1,5 +1,5 @@
 // Il Milione: tiene in memoria l'app e i dati geografici, così si apre in fretta
-const VERSIONE = 'milione-v4';
+const VERSIONE = 'milione-v5';
 const APP = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

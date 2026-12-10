@@ -278,9 +278,14 @@ main { flex: 1; min-height: 0; position: relative; }
 /* ================= Costanti ================= */
 const GEO = 'https://unpkg.com/@amcharts/amcharts5-geodata@5.1.6/json/';
 const CITTA_URL = 'https://unpkg.com/all-the-cities@3.1.0/cities.pbf';
-const SOGLIA = 900;          // 15 minuti di presenza per contare un paese, una regione o una città
-const MAX_DUR = 7200;        // un singolo punto vale al massimo 2 ore
-const UNIONE_SOSTE = 21600;  // due soste nella stessa città a meno di 6 ore = una visita
+const ESCLUSI_URL = 'luoghi-esclusi.json'; // aeroporti e stazioni (OurAirports, Trainline)
+const SOGLIA = 0;            // ogni visita salvata conta: le regole sono già applicate all'import
+const MAX_DUR = 7200;        // un singolo punto grezzo vale al massimo 2 ore
+const SOSTA_MIN = 3600;      // una città conta se ci si è fermati almeno 1 ora in quel giorno
+const STAZIONE_MIN = 7200;   // tempo passato solo in stazione: conta da 2 ore in su
+const ALTRO_MIN = 900;       // ...oppure se in città c'è almeno un quarto d'ora fuori dalla stazione
+const KMH_FERMO = 10;        // sopra i 10 km/h un punto grezzo è uno spostamento, non una sosta
+const RAGGIO_STAZIONE = 0.3; // km
 const POP_MIN = 5000;        // città con almeno 5000 abitanti
 const COLORI = ['#e4572e', '#2a7de1', '#2fa36b', '#9b5de5', '#d4a017', '#00a6a6', '#c2185b'];
 const ONU = ('AF AL DZ AD AO AG AR AM AU AT AZ BS BH BD BB BY BE BZ BJ BT BO BA BW BR BN BG BF BI CV KH CM CA CF TD CL CN CO KM CG CD CR CI HR CU CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FJ FI FR GA GM GE DE GH GR GD GT GN GW GY HT HN HU IS IN ID IR IQ IE IL IT JM JP JO KZ KE KI KP KR KW KG LA LV LB LS LR LY LI LT LU MG MW MY MV ML MT MH MR MU MX FM MD MC MN ME MA MZ MM NA NR NP NL NZ NI NE NG MK NO OM PK PW PA PG PY PE PH PL PT QA RO RU RW KN LC VC WS SM ST SA SN RS SC SL SG SK SI SB SO ZA SS ES LK SD SR SE CH SY TJ TZ TH TL TG TO TT TN TR TM TV UG UA AE GB US UY UZ VU VE VN YE ZM ZW VA PS').split(' ');
@@ -298,7 +303,7 @@ try { nomiPaesi = new Intl.DisplayNames(['it'], { type: 'region' }); } catch (e)
 
 /* ================= Stato ================= */
 const S = {
-  chiave: '', idScript: '', viaggi: [], cittaScelta: -1, persone: [], punti: {}, colore: {},
+  chiave: '', idScript: '', viaggi: [], cittaScelta: -1, persone: [], visite: {}, vecchi: [], colore: {}, esclusi: null,
   persona: 'Tutti', periodo: 'tutto', vista: 'mappa', soloVisitati: false,
   mondo: [], c2: {}, mappePaesi: {}, citta: [], grigliaCitta: new Map(), topCitta: {},
   cache: new Map(), stat: {}, statTutti: null,
@@ -361,9 +366,18 @@ function controllaRisposta(t) {
   if (t.indexOf('ERRORE') === 0) throw new Error(t.replace(/^ERRORE:?\s*/, ''));
   return t;
 }
-async function leggiDati() {
+const MSG_SCRIPT_VECCHIO = 'Il codice nel Foglio Google è ancora quello vecchio. Incolla il nuovo Code.gs in Apps Script e pubblica una nuova versione del deployment (Gestisci deployment → modifica → Nuova versione).';
+async function leggiVisite() {
   let r;
-  try { r = await fetch(urlScript() + '?azione=dati&k=' + encodeURIComponent(S.chiave), { cache: 'no-store' }); } catch (e) { throw erroreRete(e); }
+  try { r = await fetch(urlScript() + '?azione=visite&k=' + encodeURIComponent(S.chiave), { cache: 'no-store' }); } catch (e) { throw erroreRete(e); }
+  const t = controllaRisposta(await r.text());
+  if (t.indexOf('Il Milione è collegato') === 0) throw new Error(MSG_SCRIPT_VECCHIO);
+  try { return JSON.parse(t); } catch (e) { throw new Error('Il Foglio Google ha risposto in modo strano: ' + t.slice(0, 120)); }
+}
+// I punti dettagliati salvati con la versione precedente, solo per convertirli
+async function leggiVecchi() {
+  let r;
+  try { r = await fetch(urlScript() + '?azione=vecchi&k=' + encodeURIComponent(S.chiave), { cache: 'no-store' }); } catch (e) { throw erroreRete(e); }
   return controllaRisposta(await r.text());
 }
 async function leggiViaggi() {
@@ -567,36 +581,163 @@ function cittaVicina(lat, lon) {
   return best;
 }
 
-/* ================= Geocodifica dei punti ================= */
-async function geocodifica() {
-  const tutti = [];
-  for (const p of S.persone) for (const x of S.punti[p]) tutti.push(x);
-  const nuove = [];
+/* ================= Da posizioni a città =================
+   Le posizioni esatte servono solo durante l'import, sul telefono: diventano
+   "città, regione, paese, giorno" e poi vengono buttate. Nel Foglio non arrivano mai. */
+
+async function caricaMappe(paesi) {
+  const mancanti = [...new Set(paesi)].filter((cc) => cc && !S.mappePaesi[cc]);
+  for (let i = 0; i < mancanti.length; i += 6) await Promise.all(mancanti.slice(i, i + 6).map(caricaMappaPaese));
+}
+function regioneDi(cc, lat, lon) {
+  const mp = S.mappePaesi[cc];
+  if (!mp || !mp.feat.length) return '';
+  const F = trova(mp.feat, lon, lat, 25);
+  return F ? F.id : '';
+}
+
+// Aeroporti e stazioni, in una griglia di celle da 0,1 gradi
+async function caricaEsclusi() {
+  if (S.esclusi) return S.esclusi;
+  const j = await caricaJSON(ESCLUSI_URL);
+  const griglia = (lista, passo, raggioFisso) => {
+    const g = new Map(); let lat = 0, lon = 0;
+    for (let i = 0; i < lista.length; i += passo) {
+      lat += lista[i]; lon += lista[i + 1];
+      const r = raggioFisso || lista[i + 2] / 10;
+      const y = lat / 1e4, x = lon / 1e4, k = Math.floor(y * 10) + ':' + Math.floor(x * 10);
+      let c = g.get(k); if (!c) g.set(k, c = []); c.push({ lat: y, lon: x, r });
+    }
+    return g;
+  };
+  S.esclusi = { aeroporti: griglia(j.aeroporti, 3, 0), stazioni: griglia(j.stazioni, 2, RAGGIO_STAZIONE) };
+  return S.esclusi;
+}
+function vicinoA(griglia, lat, lon) {
+  const cy = Math.floor(lat * 10), cx = Math.floor(lon * 10);
+  for (let i = cy - 1; i <= cy + 1; i++) for (let j = cx - 1; j <= cx + 1; j++) {
+    const c = griglia.get(i + ':' + j); if (!c) continue;
+    for (const p of c) if (haversine({ lat, lon }, p) <= p.r) return true;
+  }
+  return false;
+}
+
+function mezzanotteDopo(t) { const d = new Date(t * 1000); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() / 1000; }
+function giornoTesto(t) { const d = new Date(t * 1000); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+
+// Punti grezzi (senza "soste" già riconosciute): ogni punto vale il tempo fino al successivo,
+// ma solo se nel frattempo si è andati piano (a piedi o fermi). In macchina o in treno non conta.
+function sosteDaPunti(righe) {
+  righe.sort((a, b) => a[0] - b[0]);
+  const out = [];
+  for (let i = 0; i < righe.length - 1; i++) {
+    const p = righe[i], n = righe[i + 1], dt = n[0] - p[0];
+    if (dt <= 0) continue;
+    const km = haversine({ lat: p[1], lon: p[2] }, { lat: n[1], lon: n[2] });
+    if (km / (dt / 3600) >= KMH_FERMO) continue;
+    out.push({ t0: p[0], t1: p[0] + Math.min(dt, MAX_DUR), lat: p[1], lon: p[2] });
+  }
+  return out;
+}
+
+/**
+ * Riduce le soste a una riga per città e per giorno, applicando le regole:
+ * - almeno 1 ora in città nel giorno (le foto contano anche da sole);
+ * - le soste in aeroporto non contano mai;
+ * - il tempo in stazione conta solo se è di almeno 2 ore o se in città si è fatto anche altro.
+ * Ogni riga: [giorno, città, paese, regione, lat città, lon città, ore]. Se il posto è fuori
+ * da ogni città, città e coordinate restano vuote: contano solo paese e regione.
+ */
+async function riduciACitta(soste, avanzamento) {
+  const ex = await caricaEsclusi();
+  const luoghi = new Map(); // cache per celle di circa 500 m
+  const conLuogo = [];
   let fatti = 0;
-  for (const x of tutti) {
-    const k = Math.round(x.lat * 200) + ',' + Math.round(x.lon * 200);
-    let g = S.cache.get(k);
-    if (!g) {
-      const F = trova(S.mondo, x.lon, x.lat, 15);
-      g = { cc: F ? F.id : null, rid: null, cid: -1, lat: x.lat, lon: x.lon, fatto: false };
-      if (g.cc) g.cid = cittaVicina(x.lat, x.lon);
-      S.cache.set(k, g); nuove.push(g);
-      if (++fatti % 1500 === 0) { stato('Riconosco i luoghi…', fmtNum.format(fatti) + ' posti analizzati'); await pausa(); }
+  for (const s of soste) {
+    const k = Math.round(s.lat * 200) + ',' + Math.round(s.lon * 200);
+    let L = luoghi.get(k);
+    if (!L) {
+      L = { aeroporto: vicinoA(ex.aeroporti, s.lat, s.lon), stazione: vicinoA(ex.stazioni, s.lat, s.lon), cc: '', cid: -1, lat: s.lat, lon: s.lon };
+      if (!L.aeroporto) {
+        const F = trova(S.mondo, s.lon, s.lat, 15);
+        if (F) {
+          L.cc = F.id;
+          L.cid = cittaVicina(s.lat, s.lon);
+          if (L.cid >= 0 && S.citta[L.cid].country !== L.cc) L.cid = -1; // città vicina ma oltre confine
+        }
+      }
+      luoghi.set(k, L);
     }
-    x.g = g;
+    if (!L.aeroporto && L.cc) conLuogo.push([s, L]);
+    if (++fatti % 3000 === 0 && avanzamento) { avanzamento(fatti, soste.length); await pausa(); }
   }
-  const paesi = [...new Set(nuove.map((g) => g.cc).filter(Boolean))].filter((cc) => !S.mappePaesi[cc]);
-  if (paesi.length) {
-    stato('Scarico le regioni…', paesi.length + ' paesi');
-    for (let i = 0; i < paesi.length; i += 6) await Promise.all(paesi.slice(i, i + 6).map(caricaMappaPaese));
+  await caricaMappe(conLuogo.map(([, L]) => L.cc));
+  for (const L of luoghi.values()) if (L.cc && L.rid === undefined) L.rid = regioneDi(L.cc, L.lat, L.lon);
+
+  const gruppi = new Map();
+  for (const [s, L] of conLuogo) {
+    let t = s.t0;
+    do {
+      const fine = Math.min(s.t1, mezzanotteDopo(t)), sec = fine - t, giorno = giornoTesto(t);
+      const chiave = giorno + '|' + L.cc + '|' + (L.cid >= 0 ? 'c' + L.cid : 'r' + L.rid);
+      let g = gruppi.get(chiave);
+      if (!g) gruppi.set(chiave, g = { giorno, cc: L.cc, cid: L.cid, primo: t, sec: 0, altro: 0, staz: 0, foto: false, regioni: new Map() });
+      if (t < g.primo) g.primo = t;
+      g.sec += sec;
+      if (L.stazione) g.staz += sec; else g.altro += sec;
+      if (s.foto) g.foto = true;
+      g.regioni.set(L.rid, (g.regioni.get(L.rid) || 0) + sec + (s.foto ? 1 : 0));
+      t = fine;
+    } while (t < s.t1);
   }
-  for (const g of nuove) {
-    if (g.cc && !g.fatto) {
-      const mp = S.mappePaesi[g.cc];
-      if (mp && mp.feat.length) { const F = trova(mp.feat, g.lon, g.lat, 25); g.rid = F ? F.id : null; }
+  const righe = [];
+  for (const g of gruppi.values()) {
+    const vale = g.foto || (g.sec >= SOSTA_MIN && (g.altro >= ALTRO_MIN || g.staz >= STAZIONE_MIN));
+    if (!vale) continue;
+    let rid = '', best = -1;
+    g.regioni.forEach((v, r) => { if (v > best) { best = v; rid = r || ''; } });
+    const c = g.cid >= 0 ? S.citta[g.cid] : null;
+    if (c) rid = regioneDi(g.cc, c.lat, c.lon) || rid; // la regione della città, così è sempre la stessa
+    righe.push({ primo: g.primo, r: [g.giorno, c ? c.nome : '', g.cc, rid, c ? c.lat : '', c ? c.lon : '', Math.round(g.sec / 360) / 10] });
+  }
+  righe.sort((a, b) => a.primo - b.primo);
+  return righe.map((x) => x.r);
+}
+
+/* ================= Lettura delle visite salvate ================= */
+function tGiorno(s) { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d, 12).getTime() / 1000; }
+async function leggiTutto(dati, viaggi) {
+  const visite = {};
+  const aggiungiVisita = (p, v) => (visite[p] = visite[p] || []).push(v);
+  let ordine = 0;
+  for (const persona in (dati.visite || {})) {
+    for (const r of dati.visite[persona]) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(r[0]) || !/^[A-Z]{2}$/.test(r[2])) continue;
+      const lat = parseFloat(r[4]), lon = parseFloat(r[5]);
+      aggiungiVisita(persona, {
+        t: tGiorno(r[0]), cc: r[2], rid: r[3] || null, ore: +r[6] || 0, fonte: r[7] || 'cronologia', ordine: ordine++,
+        cid: isFinite(lat) && isFinite(lon) ? cittaVicina(lat, lon) : -1
+      });
     }
-    g.fatto = true;
   }
+  // I viaggi inseriti a mano: un giorno intero in città per ogni giorno del viaggio
+  const paesiViaggi = (viaggi || []).map((v) => v.cc);
+  await caricaMappe(paesiViaggi);
+  for (const v of viaggi || []) {
+    if (!v.persona || !/^[A-Z]{2}$/.test(v.cc)) continue;
+    const cid = cittaVicina(+v.lat, +v.lon), rid = regioneDi(v.cc, +v.lat, +v.lon) || null;
+    let t = tGiorno(v.da);
+    const fine = Math.min(tGiorno(v.a), t + 366 * 86400);
+    if (!isFinite(t) || !isFinite(fine)) continue;
+    do { aggiungiVisita(v.persona, { t, cc: v.cc, rid, ore: 24, fonte: 'viaggio', ordine: -1, cid }); t = tGiorno(giornoTesto(t + 86400)); } while (t <= fine);
+  }
+  for (const p in visite) visite[p].sort((a, b) => a.t - b.t || a.ordine - b.ordine);
+  await caricaMappe(Object.values(visite).flat().map((v) => v.cc));
+  S.visite = visite;
+  S.vecchi = Array.isArray(dati.vecchi) ? dati.vecchi : [];
+  S.persone = Object.keys(visite).sort((a, b) => a.localeCompare(b, 'it'));
+  S.persone.forEach((p, i) => S.colore[p] = COLORI[i % COLORI.length]);
+  if (S.persona !== 'Tutti' && !visite[S.persona]) S.persona = 'Tutti';
 }
 
 /* ================= Statistiche ================= */
@@ -616,28 +757,32 @@ function aggiungi(map, k, t, dur) {
   if (!e) map.set(k, e = { durata: 0, primo: t, ultimo: t });
   e.durata += dur; if (t < e.primo) e.primo = t; if (t > e.ultimo) e.ultimo = t;
 }
-function statPersona(pts, persona) {
-  const paesi = new Map(), regioni = new Map(), soste = []; let km = 0, run = null;
-  const chiudi = (r) => {
-    if (!r || r.durata < SOGLIA) return;
-    const u = soste[soste.length - 1];
-    if (u && u.cid === r.cid && r.inizio - u.fine < UNIONE_SOSTE) { u.fine = r.fine; u.durata += r.durata; }
-    else soste.push({ cid: r.cid, inizio: r.inizio, fine: r.fine, durata: r.durata, persona });
-  };
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i], n = pts[i + 1];
-    const dt = n ? n.t - p.t : 3600; // l'ultimo punto vale un'ora
-    const dur = Math.max(0, Math.min(dt, MAX_DUR));
-    const g = p.g || {};
-    if (g.cc) aggiungi(paesi, g.cc, p.t, dur);
-    if (g.rid) aggiungi(regioni, g.rid, p.t, dur);
-    if (n && dt > 0 && dt <= 21600) { const d = haversine(p, n); if (d / (dt / 3600) < 1000) km += d; }
-    const cid = g.cid >= 0 ? g.cid : -1;
-    if (run && run.cid === cid) { run.durata += dur; run.fine = p.t + Math.min(dur, 600); }
-    else { chiudi(run); run = cid >= 0 ? { cid, inizio: p.t, fine: p.t + Math.min(dur, 600), durata: dur } : null; }
+// Le visite sono già una riga per città e per giorno: qui si contano paesi, regioni e visite.
+// Più giorni di fila nella stessa città fanno una visita sola.
+function statPersona(vis, persona) {
+  const paesi = new Map(), regioni = new Map(), perCitta = new Map(), giorni = new Set();
+  let km = 0, prec = -1;
+  for (const v of vis) {
+    const dur = v.ore * 3600;
+    giorni.add(v.t);
+    aggiungi(paesi, v.cc, v.t, dur);
+    if (v.rid) aggiungi(regioni, v.rid, v.t, dur);
+    if (v.cid < 0) continue;
+    let c = perCitta.get(v.cid); if (!c) perCitta.set(v.cid, c = new Map());
+    c.set(v.t, (c.get(v.t) || 0) + dur);
+    if (prec >= 0 && prec !== v.cid) km += haversine(S.citta[prec], S.citta[v.cid]); // in linea d'aria tra le città
+    prec = v.cid;
   }
-  chiudi(run);
-  return { paesi, regioni, soste, km, n: pts.length };
+  const soste = [];
+  perCitta.forEach((g, cid) => {
+    let s = null;
+    [...g.keys()].sort((a, b) => a - b).forEach((t) => {
+      if (s && Math.round((t - s.fine) / 86400) <= 1) { s.fine = t; s.durata += g.get(t); }
+      else soste.push(s = { cid, inizio: t, fine: t, durata: g.get(t), persona });
+    });
+  });
+  soste.sort((a, b) => a.inizio - b.inizio);
+  return { paesi, regioni, soste, km, n: giorni.size };
 }
 function unisci(lista) {
   const paesi = new Map(), regioni = new Map(); let soste = [], km = 0, n = 0;
@@ -652,7 +797,7 @@ function unisci(lista) {
 function calcola() {
   const [da, a] = intervallo();
   S.stat = {};
-  for (const p of S.persone) S.stat[p] = statPersona(S.punti[p].filter((x) => x.t >= da && x.t < a), p);
+  for (const p of S.persone) S.stat[p] = statPersona(S.visite[p].filter((x) => x.t >= da && x.t < a), p);
   S.statTutti = unisci(Object.values(S.stat));
 }
 const statCorrente = () => (S.persona === 'Tutti' ? S.statTutti : S.stat[S.persona]);
@@ -683,7 +828,7 @@ function disegnaPersone() {
 }
 function disegnaPeriodi() {
   const anni = new Set();
-  for (const p of S.persone) for (const x of S.punti[p]) anni.add(new Date(x.t * 1000).getFullYear());
+  for (const p of S.persone) for (const x of S.visite[p]) anni.add(new Date(x.t * 1000).getFullYear());
   const sel = $('periodo');
   [...sel.querySelectorAll('option[data-anno]')].forEach((o) => o.remove());
   [...anni].sort((a, b) => b - a).forEach((y) => { const o = document.createElement('option'); o.value = y; o.textContent = 'Solo ' + y; o.dataset.anno = '1'; sel.appendChild(o); });
@@ -705,21 +850,23 @@ function disegnaMappa() {
   const [da, a] = intervallo();
   const chi = S.persona === 'Tutti' ? S.persone : [S.persona];
   const limiti = [];
-  let totPunti = 0;
+  let totVisite = 0;
   for (const p of chi) {
-    const pts = S.punti[p].filter((x) => x.t >= da && x.t < a);
-    totPunti += pts.length;
-    const passo = Math.max(1, Math.floor(pts.length / 40000));
-    let tratto = [];
-    const linee = [];
-    for (let i = 0; i < pts.length; i += passo) {
-      const x = pts[i], prec = pts[i - passo];
-      if (prec && (x.t - prec.t > 10800 || Math.abs(x.lon - prec.lon) > 180)) { if (tratto.length > 1) linee.push(tratto); tratto = []; }
-      tratto.push([x.lat, x.lon]);
+    const st = S.stat[p];
+    totVisite += st.soste.length;
+    // linea tratteggiata da una città alla successiva, in ordine di tempo (non è il percorso vero)
+    const seq = []; let prec = -1, tPrec = 0, tratto = [];
+    for (const v of S.visite[p]) {
+      if (v.t < da || v.t >= a || v.cid < 0) continue;
+      if (v.cid === prec) { tPrec = v.t; continue; }
+      if (tratto.length && v.t - tPrec > 3 * 86400) { if (tratto.length > 1) seq.push(tratto); tratto = []; }
+      const c = S.citta[v.cid];
+      if (tratto.length && Math.abs(c.lon - tratto[tratto.length - 1][1]) > 180) { if (tratto.length > 1) seq.push(tratto); tratto = []; }
+      tratto.push([c.lat, c.lon]); prec = v.cid; tPrec = v.t;
     }
-    if (tratto.length > 1) linee.push(tratto);
-    if (linee.length) L.polyline(linee, { color: S.colore[p], weight: 2.5, opacity: 0.75 }).addTo(S.strato);
-    for (const s of S.stat[p].soste) {
+    if (tratto.length > 1) seq.push(tratto);
+    if (seq.length) L.polyline(seq, { color: S.colore[p], weight: 2, opacity: 0.55, dashArray: '4 6' }).addTo(S.strato);
+    for (const s of st.soste) {
       const c = S.citta[s.cid];
       const ore = s.durata / 3600;
       L.circleMarker([c.lat, c.lon], { radius: Math.min(11, 4 + Math.log2(1 + ore)), color: S.colore[p], weight: 2, fillColor: S.colore[p], fillOpacity: 0.35 })
@@ -727,14 +874,13 @@ function disegnaMappa() {
         .addTo(S.strato);
       limiti.push([c.lat, c.lon]);
     }
-    if (pts.length) { limiti.push([pts[0].lat, pts[0].lon]); limiti.push([pts[pts.length - 1].lat, pts[pts.length - 1].lon]); }
   }
   const info = $('mapInfo');
-  if (!totPunti) { info.hidden = false; info.textContent = 'Nessuno spostamento in questo periodo.'; }
+  if (!totVisite) { info.hidden = false; info.textContent = 'Nessuna città visitata in questo periodo.'; }
   else {
     const st = statCorrente();
     info.hidden = false;
-    info.innerHTML = `<b class="num">${fmtNum.format(Math.round(st.km))} km</b> percorsi · <span class="num">${st.soste.length}</span> visite in città`;
+    info.innerHTML = `<b class="num">${fmtNum.format(Math.round(st.km))} km</b> tra le città · <span class="num">${st.soste.length}</span> visite in città`;
   }
   if (limiti.length) S.mappa.fitBounds(L.latLngBounds(limiti).pad(0.1), { maxZoom: 13, animate: !S.primaVolta });
   S.primaVolta = false;
@@ -871,7 +1017,7 @@ function disegnaSfida() {
     return {
       p, paesi: visitati(st.paesi).filter(([k]) => ONU_SET.has(k)).length, regioni: visitati(st.regioni).length,
       citta: new Set(st.soste.map((s) => s.cid)).size, km: Math.round(st.km),
-      ultimo: S.punti[p].length ? S.punti[p][S.punti[p].length - 1].t : null
+      ultimo: S.visite[p].length ? S.visite[p][S.visite[p].length - 1].t : null
     };
   });
   const max = {}; ['paesi', 'regioni', 'citta', 'km'].forEach((k) => max[k] = Math.max(...righe.map((r) => r[k])));
@@ -880,7 +1026,7 @@ function disegnaSfida() {
   $('sfida').innerHTML = `<div><div class="eyebrow">Classifica</div><h2 style="font-size:24px">Chi ha visto più mondo</h2></div>
     <div class="sfida">${righe.map((r, i) => `<article class="persona-card">
       <header><span class="dot" style="background:${S.colore[r.p]}"></span><h3>${i + 1}. ${esc(r.p)}</h3></header>
-      <div class="metriche">${met(r, 'paesi', 'paesi')}${met(r, 'regioni', 'regioni')}${met(r, 'citta', 'città')}${met(r, 'km', 'km')}</div>
+      <div class="metriche">${met(r, 'paesi', 'paesi')}${met(r, 'regioni', 'regioni')}${met(r, 'citta', 'città')}${met(r, 'km', 'km tra città')}</div>
     </article>`).join('')}</div>
     <p class="nota">La stella indica chi è in testa in quella voce. Il periodo scelto in alto vale anche qui.</p>`;
 }
@@ -888,18 +1034,25 @@ function disegnaSfida() {
 /* ================= Disegno: altro (stato e import) ================= */
 function disegnaAltro() {
   const righe = S.persone.map((p) => {
-    const pts = S.punti[p]; const u = pts.length ? pts[pts.length - 1].t : null;
+    const vis = S.visite[p]; const u = vis.length ? vis[vis.length - 1].t : null;
     const ore = u ? (Date.now() / 1000 - u) / 3600 : Infinity; // verde entro una settimana, giallo entro un mese
     const cls = ore < 168 ? 'ok' : ore < 720 ? 'warn' : 'ko';
-    return `<div><span><b>${esc(p)}</b> · ${fmtNum.format(pts.length)} punti</span><span class="${cls}">${u ? 'ultimo punto ' + fraTempo(u) : 'nessun punto'}</span></div>`;
+    const giorni = new Set(vis.map((v) => v.t)).size;
+    return `<div><span><b>${esc(p)}</b> · ${fmtNum.format(giorni)} giorni</span><span class="${cls}">${u ? 'ultimo: ' + fmtData.format(new Date(u * 1000)) : 'nessun dato'}</span></div>`;
   }).join('');
   $('altro').innerHTML = `
     <section class="box">
       <h2>Dati</h2>
       <div class="stato-tel">${righe || '<p>Ancora nessun dato: importa la cronologia, le foto o aggiungi un viaggio qui sotto.</p>'}</div>
-      <p class="nota">Qui vedi a quando risale l'ultimo punto di ognuno. Per aggiornare, esporta di nuovo la cronologia di Google e importala qui sotto.</p>
+      <p class="nota">Qui vedi a quando risale l'ultimo giorno registrato di ognuno. Per aggiornare, esporta di nuovo la cronologia di Google e importala qui sotto.</p>
       <button class="btn secondario" id="aggiorna">Aggiorna i dati</button>
     </section>
+    ${S.vecchi.length ? `<section class="box">
+      <h2>Dati dettagliati da convertire</h2>
+      <p>Nel Foglio ci sono ancora le posizioni esatte salvate con la versione precedente (${esc(S.vecchi.join(', '))}). Convertendole restano solo città, regione, paese e giorno, con le stesse regole dei nuovi import. Le posizioni esatte vengono cancellate dal Foglio e non si possono recuperare.</p>
+      <button class="btn" id="converti">Converti e cancella le posizioni esatte</button>
+      <p class="nota" id="convStato"></p>
+    </section>` : ''}
     <section class="box">
       <h2>Aggiungi un viaggio</h2>
       <p>Per i viaggi che il telefono non ha registrato. Conta come gli altri per bandiere, regioni, città e sfida.</p>
@@ -924,11 +1077,11 @@ function disegnaAltro() {
         <input id="impFile" type="file" accept=".json,application/json" multiple>
       </label>
       <button class="btn" id="impVai">Importa</button>
-      <p class="nota" id="impStato">${esc(S.msgImport || 'Puoi reimportare quando vuoi: i periodi già presenti vengono aggiornati senza doppioni, e lo storico più vecchio resta.')}</p>
+      <p class="nota" id="impStato">${esc(S.msgImport || 'Le posizioni esatte restano sul telefono: nel Foglio arrivano solo città e giorni. Puoi reimportare quando vuoi: i giorni già presenti vengono aggiornati senza doppioni, e lo storico più vecchio resta. Dopo l\'import puoi cancellare il file dal telefono.')}</p>
     </section>
     <section class="box">
       <h2>Importa dalle foto</h2>
-      <p>Ricostruisce i viaggi dal luogo salvato nelle foto. Da takeout.google.com scarica l'esportazione di Google Foto sul computer, poi scegli qui gli archivi .zip, anche più di uno. Leggo solo data e luogo di ogni foto: le foto restano sul tuo computer.</p>
+      <p>Ricostruisce i viaggi dal luogo salvato nelle foto. Da takeout.google.com scarica l'esportazione di Google Foto sul computer, poi scegli qui gli archivi .zip, anche più di uno. Leggo solo data e luogo di ogni foto, e nel Foglio salvo solo la città e il giorno: le foto restano sul tuo computer.</p>
 <p class="nota">Importo le foto di <b>${esc(S.io)}</b>.</p>
       <label class="campo" for="fFile">Archivi di Google Takeout (.zip)
         <input id="fFile" type="file" accept=".zip,application/zip,.json,application/json" multiple>
@@ -947,7 +1100,8 @@ function disegnaAltro() {
     </section>
     <section class="box">
       <h2>Come conto</h2>
-      <p>Un paese, una regione o una città contano come visitati se ci siete stati almeno 15 minuti. Una visita in città è un periodo passato lì: più giorni di fila valgono una visita sola, se ci tornate dopo è una visita nuova. La percentuale di un paese è la quota delle sue regioni visitate. Le città principali sono le 10 più popolose di ogni paese.</p>
+      <p>Il Milione non salva le posizioni esatte, solo in quale città (o regione, fuori dalle città) siete stati e in che giorno. Una città conta se quel giorno ci siete rimasti almeno 1 ora in tutto; il tempo passato in macchina o in treno non conta, quindi i paesi solo attraversati non vengono segnati. Le soste in aeroporto non contano mai. Il tempo in stazione conta solo da 2 ore in su, oppure se in quella città avete fatto anche altro. Una foto con il luogo basta da sola, tranne in aeroporto.</p>
+      <p>Più giorni di fila nella stessa città valgono una visita sola; se ci tornate dopo è una visita nuova. La percentuale di un paese è la quota delle sue regioni visitate. Le città principali sono le 10 più popolose di ogni paese. I km sono in linea d'aria da una città all'altra.</p>
     </section>`;
   $('aggiorna').onclick = () => avvia(true);
   $('copiaLink').onclick = () => {
@@ -959,6 +1113,7 @@ function disegnaAltro() {
   $('cambiaIo').onclick = () => chiediIo();
   $('impVai').onclick = importaCronologia;
   $('fVai').onclick = importaFoto;
+  if ($('converti')) $('converti').onclick = convertiVecchi;
   collegaViaggi();
 }
 
@@ -1104,13 +1259,11 @@ async function importaFoto() {
     }
     if (!lette) throw new Error('Negli archivi non ho trovato foto di Google Foto. Controlla di aver esportato Google Foto da Takeout.');
     if (!conLuogo) throw new Error(`Ho letto ${fmtNum.format(lette)} foto, ma nessuna ha il luogo salvato.`);
-    const punti = dirada(righe);
-    const LOTTO = 15000;
-    for (let i = 0; i < punti.length; i += LOTTO) {
-      msg.textContent = `Carico ${fmtNum.format(Math.min(i + LOTTO, punti.length))} di ${fmtNum.format(punti.length)} punti…`;
-      await inviaImport(persona, punti.slice(i, i + LOTTO), i === 0, punti[0][0], 'foto');
-    }
-    S.msgFoto = `Fatto: ${fmtNum.format(conLuogo)} foto con luogo su ${fmtNum.format(lette)} lette, importate per ${persona}.`;
+    msg.textContent = 'Riconosco le città…'; await pausa();
+    const visite = await riduciACitta(sosteDaFoto(righe), (n, tot) => { msg.textContent = `Riconosco le città: ${fmtNum.format(n)} di ${fmtNum.format(tot)} foto…`; });
+    if (!visite.length) throw new Error('Le foto con il luogo sono tutte in aeroporto o in mare: non c\'è nessuna città da aggiungere.');
+    await inviaVisite(persona, visite, 'foto', msg);
+    S.msgFoto = `Fatto: ${fmtNum.format(conLuogo)} foto con luogo su ${fmtNum.format(lette)} lette, diventate ${fmtNum.format(visite.length)} ${visite.length === 1 ? 'visita' : 'visite'} (città e giorno) per ${persona}.`;
     await avvia(true);
   } catch (e) {
     msg.textContent = 'Import non riuscito: ' + (e && e.message ? e.message : e);
@@ -1139,57 +1292,38 @@ function ts(x) {
   if (typeof x === 'number' || /^\d+$/.test(x)) { const n = +x; return n > 1e11 ? Math.floor(n / 1000) : n; }
   return Math.floor(Date.parse(x) / 1000);
 }
-function estraiPunti(obj, out) {
-  const add = (c, t) => { if (c && isFinite(t)) out.push([t, c[0], c[1]]); };
+// Dai file della cronologia tiene solo le soste (dove si è stati fermi, da quando a quando).
+// Gli spostamenti (tragitti in macchina, treno, a piedi) vengono ignorati.
+// I punti grezzi senza soste (Records.json) si usano solo se nel file non ci sono soste.
+function estraiSoste(obj, soste, grezzi) {
   const sosta = (c, t0, t1) => {
     if (!c || !isFinite(t0)) return;
     if (!isFinite(t1) || t1 < t0) t1 = t0;
-    for (let t = t0; t < t1; t += 3600) add(c, t);
-    add(c, t1);
+    soste.push({ t0, t1, lat: c[0], lon: c[1] });
   };
+  const add = (c, t) => { if (c && isFinite(t)) grezzi.push([t, c[0], c[1]]); };
   if (Array.isArray(obj)) {               // formato del telefono (iPhone / app Maps)
-    for (const it of obj) {
-      const t0 = ts(it.startTime), t1 = ts(it.endTime);
-      if (it.visit) sosta(coord(it.visit.topCandidate && it.visit.topCandidate.placeLocation), t0, t1);
-      if (it.activity) { add(coord(it.activity.start), t0); add(coord(it.activity.end), t1); }
-      if (it.timelinePath) for (const p of it.timelinePath) add(coord(p.point), t0 + (+p.durationMinutesOffsetFromStartTime || 0) * 60);
-    }
+    for (const it of obj) if (it.visit) sosta(coord(it.visit.topCandidate && it.visit.topCandidate.placeLocation), ts(it.startTime), ts(it.endTime));
     return;
   }
   if (obj.semanticSegments) {             // formato Android attuale (Timeline.json)
-    for (const s of obj.semanticSegments) {
-      const t0 = ts(s.startTime), t1 = ts(s.endTime);
-      if (s.timelinePath) for (const p of s.timelinePath) add(coord(p.point), ts(p.time));
-      if (s.visit) sosta(coord(s.visit.topCandidate && s.visit.topCandidate.placeLocation), t0, t1);
-      if (s.activity) { add(coord(s.activity.start), t0); add(coord(s.activity.end), t1); }
-    }
+    for (const s of obj.semanticSegments) if (s.visit) sosta(coord(s.visit.topCandidate && s.visit.topCandidate.placeLocation), ts(s.startTime), ts(s.endTime));
   }
   if (obj.rawSignals) for (const r of obj.rawSignals) if (r.position) add(coord(r.position.LatLng || r.position.latLng), ts(r.position.timestamp));
   if (obj.locations) for (const l of obj.locations) add(coord(l), ts(l.timestamp || l.timestampMs)); // Records.json
   if (obj.timelineObjects) {              // vecchi file mensili di Takeout
     for (const o of obj.timelineObjects) {
       if (o.placeVisit) { const d = o.placeVisit.duration || {}; sosta(coord(o.placeVisit.location), ts(d.startTimestamp || d.startTimestampMs), ts(d.endTimestamp || d.endTimestampMs)); }
-      if (o.activitySegment) {
-        const a = o.activitySegment, d = a.duration || {}, t0 = ts(d.startTimestamp || d.startTimestampMs), t1 = ts(d.endTimestamp || d.endTimestampMs);
-        add(coord(a.startLocation), t0); add(coord(a.endLocation), t1);
-        const wp = (a.waypointPath && a.waypointPath.waypoints) || [];
-        wp.forEach((w, i) => add(coord(w), t0 + (t1 - t0) * (i + 1) / (wp.length + 1)));
-      }
     }
   }
 }
-function dirada(righe) {
-  righe.sort((a, b) => a[0] - b[0]);
-  const out = []; let u = null;
-  for (const r of righe) {
-    if (u) {
-      const m = haversine({ lat: u[1], lon: u[2] }, { lat: r[1], lon: r[2] }) * 1000;
-      if (m < 150 && r[0] - u[0] < 1200) continue;
-    }
-    const x = [r[0], Math.round(r[1] * 1e5) / 1e5, Math.round(r[2] * 1e5) / 1e5];
-    out.push(x); u = x;
+function sosteDaFoto(righe) { return righe.map((r) => ({ t0: r[0], t1: r[0], lat: r[1], lon: r[2], foto: true })); }
+async function inviaVisite(persona, visite, tipo, msg) {
+  const LOTTO = 5000;
+  for (let i = 0; i < visite.length; i += LOTTO) {
+    msg.textContent = `Salvo ${fmtNum.format(Math.min(i + LOTTO, visite.length))} di ${fmtNum.format(visite.length)} visite…`;
+    await inviaImport(persona, visite.slice(i, i + LOTTO), i === 0, visite[0][0], tipo);
   }
-  return out;
 }
 async function importaCronologia() {
   const persona = S.io;
@@ -1199,22 +1333,23 @@ async function importaCronologia() {
   if (!files.length) { msg.textContent = 'Scegli il file della cronologia.'; return; }
   btn.disabled = true;
   try {
-    const righe = [];
+    let soste = [], grezzi = [];
     for (const f of files) {
       msg.textContent = 'Leggo ' + f.name + '…'; await pausa();
       let obj;
       try { obj = JSON.parse(await f.text()); } catch (e) { throw new Error(f.name + ' non è un file della cronologia leggibile.'); }
-      estraiPunti(obj, righe);
+      estraiSoste(obj, soste, grezzi);
     }
-    const punti = dirada(righe);
-    if (!punti.length) throw new Error('Nel file non ho trovato posizioni. Controlla di aver scelto il file esportato dalla Cronologia.');
-    const LOTTO = 15000;
-    for (let i = 0; i < punti.length; i += LOTTO) {
-      msg.textContent = `Carico ${fmtNum.format(Math.min(i + LOTTO, punti.length))} di ${fmtNum.format(punti.length)} punti…`;
-      await inviaImport(persona, punti.slice(i, i + LOTTO), i === 0, punti[0][0]);
-    }
-    msg.textContent = `Fatto: ${fmtNum.format(punti.length)} punti importati per ${persona}. Ricalcolo…`;
-    S.msgImport = `Fatto: ${fmtNum.format(punti.length)} punti importati per ${persona}.`;
+    if (!soste.length) soste = sosteDaPunti(grezzi);
+    grezzi = null;
+    if (!soste.length) throw new Error('Nel file non ho trovato posizioni. Controlla di aver scelto il file esportato dalla Cronologia.');
+    msg.textContent = 'Riconosco le città…'; await pausa();
+    const visite = await riduciACitta(soste, (n, tot) => { msg.textContent = `Riconosco le città: ${fmtNum.format(n)} di ${fmtNum.format(tot)} soste…`; });
+    soste = null;
+    if (!visite.length) throw new Error('Nel file non c\'è nessuna sosta di almeno 1 ora in una città.');
+    await inviaVisite(persona, visite, 'cronologia', msg);
+    msg.textContent = `Fatto: ${fmtNum.format(visite.length)} ${visite.length === 1 ? 'visita importata' : 'visite importate'} per ${persona}. Ricalcolo…`;
+    S.msgImport = `Fatto: ${fmtNum.format(visite.length)} ${visite.length === 1 ? 'visita importata' : 'visite importate'} (città e giorno) per ${persona}. Le posizioni esatte non sono state salvate: ora puoi cancellare il file dal telefono.`;
     await avvia(true);
   } catch (e) {
     msg.textContent = 'Import non riuscito: ' + (e && e.message ? e.message : e);
@@ -1239,39 +1374,46 @@ function disegnaTutto() { calcola(); disegnaVista(); }
 function salvaPref() { try { localStorage.setItem('atlante', JSON.stringify({ persona: S.persona, vista: S.vista, periodo: S.periodo, solo: S.soloVisitati })); } catch (e) {} }
 function leggiPref() { try { const p = JSON.parse(localStorage.getItem('atlante') || '{}'); if (p.vista) S.vista = p.vista; if (p.persona) S.persona = p.persona; if (p.periodo) S.periodo = p.periodo; S.soloVisitati = !!p.solo; } catch (e) {} }
 
-/* ================= Avvio ================= */
-// Un viaggio inserito a mano diventa una serie di punti nella città, ogni 3 ore dalle 9 del primo giorno alle 21 dell'ultimo
-function puntiViaggio(v) {
-  const [y1, m1, d1] = String(v.da).split('-').map(Number), [y2, m2, d2] = String(v.a).split('-').map(Number);
-  const t0 = new Date(y1, m1 - 1, d1, 9).getTime() / 1000;
-  let t1 = new Date(y2, m2 - 1, d2, 21).getTime() / 1000;
-  if (!isFinite(t0) || !isFinite(t1)) return [];
-  if (t1 < t0) t1 = t0 + 12 * 3600;
-  t1 = Math.min(t1, t0 + 366 * 86400);
-  const out = [];
-  for (let t = t0; t <= t1; t += 10800) out.push({ t, lat: +v.lat, lon: +v.lon });
-  return out;
-}
-function leggiTesto(testo, viaggi) {
-  const punti = {};
-  for (const v of viaggi || []) { if (!v.persona) continue; (punti[v.persona] = punti[v.persona] || []).push(...puntiViaggio(v)); }
-  for (const riga of testo.split('\n')) {
-    if (!riga) continue;
-    const c = riga.split('\t'); if (c.length < 4) continue;
-    const t = +c[1], lat = +c[2], lon = +c[3];
-    if (!isFinite(t) || !isFinite(lat) || !isFinite(lon)) continue;
-    (punti[c[0]] = punti[c[0]] || []).push({ t, lat, lon });
+/* ================= Conversione dei dati della versione precedente ================= */
+async function convertiVecchi() {
+  const btn = $('converti'), msg = $('convStato');
+  if (btn.dataset.conferma !== '1') {
+    btn.dataset.conferma = '1'; btn.textContent = 'Conferma: cancella le posizioni esatte';
+    msg.textContent = 'Premi di nuovo per confermare. Non si torna indietro.';
+    return;
   }
-  for (const p in punti) {
-    punti[p].sort((a, b) => a.t - b.t);
-    punti[p] = punti[p].filter((x, i, arr) => i === 0 || x.t !== arr[i - 1].t);
+  btn.disabled = true;
+  try {
+    msg.textContent = 'Scarico i dati vecchi…';
+    const testo = await leggiVecchi();
+    const perPersona = {};
+    for (const riga of testo.split('\n')) {
+      const c = riga.split('\t'); if (c.length < 5) continue;
+      const t = +c[2], lat = +c[3], lon = +c[4];
+      if (!isFinite(t) || !isFinite(lat) || !isFinite(lon)) continue;
+      const x = perPersona[c[0]] = perPersona[c[0]] || { cronologia: [], foto: [] };
+      (c[1] === 'foto' ? x.foto : x.cronologia).push([t, lat, lon]);
+    }
+    const risultato = {};
+    for (const p in perPersona) {
+      msg.textContent = 'Riconosco le città di ' + p + '…'; await pausa();
+      const x = perPersona[p];
+      risultato[p] = {
+        cronologia: x.cronologia.length ? await riduciACitta(sosteDaPunti(x.cronologia)) : [],
+        foto: x.foto.length ? await riduciACitta(sosteDaFoto(x.foto)) : []
+      };
+    }
+    msg.textContent = 'Salvo le città e cancello le posizioni esatte…';
+    await invia({ azione: 'converti', visite: risultato });
+    S.msgImport = 'Conversione fatta: nel Foglio ora ci sono solo città e giorni.';
+    await avvia(true);
+  } catch (e) {
+    msg.textContent = 'Conversione non riuscita, nel Foglio non è cambiato niente: ' + (e && e.message ? e.message : e);
+    btn.disabled = false; btn.dataset.conferma = ''; btn.textContent = 'Converti e cancella le posizioni esatte';
   }
-  S.punti = punti;
-  S.persone = Object.keys(punti).sort((a, b) => a.localeCompare(b, 'it'));
-  S.persone.forEach((p, i) => S.colore[p] = COLORI[i % COLORI.length]);
-  if (S.persona !== 'Tutti' && !punti[S.persona]) S.persona = 'Tutti';
 }
 
+/* ================= Avvio ================= */
 let geoPronta = null;
 async function avvia(soloDati) {
   const ov = $('caricamento');
@@ -1279,17 +1421,17 @@ async function avvia(soloDati) {
   try {
     if (!S.idScript || !S.chiave) { chiediConfig(); return; }
     $('config').hidden = true;
-    stato('Apro Il Milione…', 'Scarico i vostri spostamenti, i confini e le città del mondo.');
+    stato('Apro Il Milione…', 'Scarico le vostre visite, i confini e le città del mondo.');
     if (!geoPronta) geoPronta = Promise.all([caricaMondo(), caricaCitta()]);
-    const [testo, viaggi] = await Promise.all([leggiDati(), leggiViaggi(), geoPronta]);
+    const [dati, viaggi] = await Promise.all([leggiVisite(), leggiViaggi(), geoPronta]);
     S.viaggi = Array.isArray(viaggi) ? viaggi : [];
-    leggiTesto(testo || '', S.viaggi);
-    await geocodifica();
+    stato('Apro Il Milione…', 'Preparo regioni e città…');
+    await leggiTutto(dati || {}, S.viaggi);
     disegnaPersone(); disegnaPeriodi();
     calcola();
     if (!S.io) { chiediIo(); return; }
     ov.hidden = true;
-    if (soloDati) disegnaVista(); else mostra(S.vista);
+    if (soloDati) disegnaVista(); else mostra(S.vecchi.length ? 'altro' : S.vista); // se ci sono dati vecchi, porta subito alla conversione
   } catch (e) {
     geoPronta = null;
     $('giro').hidden = true;
